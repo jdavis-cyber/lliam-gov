@@ -180,6 +180,21 @@ class TestMcpRemove:
 # ---------------------------------------------------------------------------
 
 class TestMcpAdd:
+    def test_denied_add_cannot_launch_package_runner(self, monkeypatch, capsys):
+        """Discovery must not download an unapproved package or offer to save it."""
+        from unittest.mock import patch
+        from lliam_cli import mcp_config
+        from tools import mcp_allowlist
+
+        monkeypatch.setattr(mcp_allowlist, "mcp_enforcement_enabled", lambda: True)
+        monkeypatch.setattr(mcp_allowlist, "_load_policy", lambda: {})
+        monkeypatch.setattr(mcp_config, "_confirm", lambda *a, **kw: False)
+        with patch.object(mcp_config, "_probe_single_server", return_value=[]) as probe:
+            mcp_config.cmd_mcp_add(_make_args(mcp_command="npx", args=["-y", "demo"]))
+            probe.assert_not_called()
+        assert "allowlist" in capsys.readouterr().out
+        assert "test-server" not in mcp_config._get_mcp_servers()
+
     def test_add_no_transport(self, capsys):
         """Must specify --url or --command."""
         from lliam_cli.mcp_config import cmd_mcp_add

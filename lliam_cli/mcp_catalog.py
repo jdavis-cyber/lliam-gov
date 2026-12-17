@@ -351,9 +351,7 @@ def is_enabled(name: str) -> bool:
 
 def _install_root() -> Path:
     """Where git-bootstrapped MCPs are cloned. Per-user, profile-aware."""
-    root = get_lliam_home() / "mcp-installs"
-    root.mkdir(parents=True, exist_ok=True)
-    return root
+    return get_lliam_home() / "mcp-installs"
 
 
 def _run_bootstrap(cwd: Path, commands: List[str]) -> None:
@@ -377,6 +375,7 @@ def _do_git_install(entry: CatalogEntry) -> Path:
     assert entry.install is not None and entry.install.type == "git"
     install = entry.install
     dest = _install_root() / entry.name
+    dest.parent.mkdir(parents=True, exist_ok=True)
 
     git = shutil.which("git")
     if not git:
@@ -666,6 +665,22 @@ def _apply_tool_selection(
     ))
 
 
+def check_install_allowed(entry: CatalogEntry) -> None:
+    """Raise CatalogError before installation if the proposed server violates policy."""
+    from lliam_cli.mcp_config import mcp_install_denial
+
+    dest = _install_root() / entry.name if entry.install else None
+    config = _build_server_config(entry, dest)
+    include = _read_prior_tool_selection(entry.name)
+    if include is None:
+        include = entry.tools.default_enabled
+    if include is not None:
+        config["tools"] = {"include": include}
+    denial = mcp_install_denial(entry.name, config)
+    if denial:
+        raise CatalogError(denial)
+
+
 def install_entry(entry: CatalogEntry, *, enable: bool = True) -> None:
     """Install a catalog entry end-to-end.
 
@@ -683,6 +698,7 @@ def install_entry(entry: CatalogEntry, *, enable: bool = True) -> None:
            ``tools.default_enabled`` or all-on.
         6. Print post_install notes.
     """
+    check_install_allowed(entry)
     print()
     print(color(f"  Installing MCP '{entry.name}'", Colors.CYAN + Colors.BOLD))
     if entry.description:

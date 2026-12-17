@@ -1221,7 +1221,7 @@ Manage MCP (Model Context Protocol) server configurations and run Lliam-GOV as a
 |------------|-------------|
 | *(none)* or `picker` | Interactive catalog picker — browse Nous-approved MCPs and install/enable/disable. |
 | `catalog` | List Nous-approved MCPs (plain text, scriptable). |
-| `install <name>` | Install a catalog entry (e.g. `lliam-gov mcp install n8n`). |
+| `install <name>` | Install a catalog entry (e.g. `lliam-gov mcp install linear`). |
 | `serve [-v\|--verbose]` | Run Lliam-GOV as an MCP server — expose conversations to other agents. |
 | `add <name> [--url URL] [--command CMD] [--auth oauth\|header] [--args ...]` | Add a custom MCP server with automatic tool discovery. `--args` passes the remaining argv to the stdio command, so put it last. |
 | `remove <name>` (alias: `rm`) | Remove an MCP server from config. |

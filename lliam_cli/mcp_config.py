@@ -213,6 +213,18 @@ def _resolve_mcp_server_config(config: dict) -> dict:
     return _interpolate_env_vars(config)
 
 
+def mcp_install_denial(name: str, config: dict) -> Optional[str]:
+    """Return the allowlist refusal for a proposed server, or None if approved."""
+    from tools.mcp_allowlist import check_mcp_server, mcp_enforcement_enabled
+
+    if mcp_enforcement_enabled():
+        config = _resolve_mcp_server_config(config)
+    decision = check_mcp_server(name, config)
+    if not decision.allowed:
+        return f"MCP install denied by allowlist: {decision.reason}"
+    return None
+
+
 def _probe_single_server(
     name: str, config: dict, connect_timeout: float = 30
 ) -> List[Tuple[str, str]]:
@@ -414,6 +426,12 @@ def cmd_mcp_add(args):
                     server_config["headers"] = {
                         "Authorization": f"Bearer ${{{env_key}}}"
                     }
+
+    # Discovery can launch a package runner such as npx or uvx.
+    denial = mcp_install_denial(name, server_config)
+    if denial:
+        _error(denial)
+        return
 
     # ── Discovery: connect and list tools ─────────────────────────────
 

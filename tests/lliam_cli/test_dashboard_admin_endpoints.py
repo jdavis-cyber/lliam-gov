@@ -120,6 +120,44 @@ class TestMcpEndpoints:
             elif e["transport"] == "stdio":
                 assert e["command"]
 
+    def test_denied_custom_add(self, monkeypatch):
+        """Dashboard registration must reject unapproved package runners."""
+        from tools import mcp_allowlist
+
+        monkeypatch.setattr(mcp_allowlist, "mcp_enforcement_enabled", lambda: True)
+        monkeypatch.setattr(mcp_allowlist, "_load_policy", lambda: {})
+        r = self.client.post("/api/mcp/servers", json={
+            "name": "demo", "command": "npx", "args": ["-y", "demo"],
+        })
+        assert r.status_code == 403
+        assert "allowlist" in r.json()["detail"]
+        assert self.client.get("/api/mcp/servers").json()["servers"] == []
+
+    def test_denied_catalog_install_has_no_side_effects(self, monkeypatch):
+        """A denied git install must not save secrets or launch a CLI job."""
+        from unittest.mock import patch
+        from lliam_cli import mcp_catalog, web_server
+        from tools import mcp_allowlist
+
+        entry = mcp_catalog.CatalogEntry(
+            name="demo", description="Demo", source="https://example.com",
+            transport=mcp_catalog.TransportSpec(type="stdio", command="demo"),
+            auth=mcp_catalog.AuthSpec(type="none"),
+            install=mcp_catalog.InstallSpec(type="git", url="https://example.com/demo.git", ref="v1"),
+        )
+        monkeypatch.setattr(mcp_catalog, "get_entry", lambda name: entry)
+        monkeypatch.setattr(mcp_allowlist, "mcp_enforcement_enabled", lambda: True)
+        monkeypatch.setattr(mcp_allowlist, "_load_policy", lambda: {})
+        with patch.object(web_server, "_spawn_lliam_action") as spawn, \
+             patch.object(web_server, "save_env_value") as save:
+            r = self.client.post("/api/mcp/catalog/install", json={
+                "name": "demo", "env": {"DEMO_KEY": "example"},
+            })
+            assert r.status_code == 403
+            assert "allowlist" in r.json()["detail"]
+            spawn.assert_not_called()
+            save.assert_not_called()
+
     def test_catalog_install_unknown_404(self):
         r = self.client.post("/api/mcp/catalog/install", json={"name": "no-such-mcp-xyz"})
         assert r.status_code == 404

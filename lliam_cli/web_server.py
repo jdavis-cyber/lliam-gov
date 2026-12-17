@@ -7000,7 +7000,7 @@ async def list_mcp_servers(profile: Optional[str] = None):
 
 @app.post("/api/mcp/servers")
 async def add_mcp_server(body: MCPServerCreate, profile: Optional[str] = None):
-    from lliam_cli.mcp_config import _get_mcp_servers, _save_mcp_server
+    from lliam_cli.mcp_config import _get_mcp_servers, _save_mcp_server, mcp_install_denial
 
     name = (body.name or "").strip()
     if not name:
@@ -7029,6 +7029,9 @@ async def add_mcp_server(body: MCPServerCreate, profile: Optional[str] = None):
 
     try:
         with _profile_scope(body.profile or profile):
+            denial = mcp_install_denial(name, server_config)
+            if denial:
+                raise HTTPException(status_code=403, detail=denial)
             if not _save_mcp_server(name, server_config):
                 raise HTTPException(
                     status_code=400,
@@ -7222,11 +7225,14 @@ async def install_mcp_catalog_entry(body: MCPCatalogInstall, profile: Optional[s
     if entry is None:
         raise HTTPException(status_code=404, detail=f"No catalog entry '{name}'")
 
-    # Persist any supplied env vars first (catalog entries declare which names
-    # they need; we only write the ones the user provided).
+    # Reject before saving credentials or scheduling a background CLI install.
     effective_profile = body.profile or profile
-    if body.env:
-        with _profile_scope(effective_profile):
+    with _profile_scope(effective_profile):
+        try:
+            mcp_catalog.check_install_allowed(entry)
+        except mcp_catalog.CatalogError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        if body.env:
             for k, v in body.env.items():
                 if v:
                     save_env_value(k, v)

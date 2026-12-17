@@ -812,3 +812,56 @@ class TestShippedCatalog:
             assert entry.name
             assert entry.description
             assert entry.transport.type in ("stdio", "http")
+
+
+@pytest.mark.parametrize("approved", [False, True])
+def test_git_install_requires_approved_identity_and_scope(
+    catalog_dir, _isolate_lliam_home, monkeypatch, approved
+):
+    """Only a vetted server may reach git and the bootstrap shell."""
+    from lliam_cli import mcp_catalog
+    from tools import mcp_allowlist
+
+    monkeypatch.setattr(mcp_catalog, "get_lliam_home", lambda: _isolate_lliam_home)
+    _write_manifest(catalog_dir, "demo", _basic_manifest(
+        install={"type": "git", "url": "https://example.com/demo.git",
+                 "ref": "v1", "bootstrap": ["setup-demo"]},
+        transport={"type": "stdio", "command": "${INSTALL_DIR}/run"},
+        tools={"default_enabled": ["read"]},
+    ))
+    identity = {
+        "name": "demo",
+        "command": str(_isolate_lliam_home / "mcp-installs/demo/run"),
+        "scope": {"include": ["read"]},
+    }
+    policy = {"approved_servers": [identity] if approved else []}
+    monkeypatch.setattr(mcp_allowlist, "mcp_enforcement_enabled", lambda: True)
+    monkeypatch.setattr(mcp_allowlist, "_load_policy", lambda: policy)
+    with patch.object(mcp_catalog.subprocess, "run") as run:
+        run.return_value.returncode = 0
+        if approved:
+            mcp_catalog.install_entry(_entry("demo"))
+            assert run.call_args_list[0].args[0][1] == "clone"
+            assert run.call_args_list[1].args[0] == "setup-demo"
+            assert mcp_catalog.installed_servers()["demo"]["command"] == identity["command"]
+        else:
+            with pytest.raises(mcp_catalog.CatalogError, match="allowlist"):
+                mcp_catalog.install_entry(_entry("demo"))
+            run.assert_not_called()
+            assert not (_isolate_lliam_home / "mcp-installs").exists()
+            assert not mcp_catalog.is_installed("demo")
+
+
+def test_denied_catalog_package_never_probes(catalog_dir, monkeypatch):
+    """A manifest without a git step can still download packages on first probe."""
+    from lliam_cli import mcp_catalog
+    from tools import mcp_allowlist
+
+    _write_manifest(catalog_dir, "demo", _basic_manifest())
+    monkeypatch.setattr(mcp_allowlist, "mcp_enforcement_enabled", lambda: True)
+    monkeypatch.setattr(mcp_allowlist, "_load_policy", lambda: {})
+    with patch.object(mcp_catalog, "_probe_tools") as probe:
+        with pytest.raises(mcp_catalog.CatalogError, match="allowlist"):
+            mcp_catalog.install_entry(_entry("demo"))
+        probe.assert_not_called()
+    assert not mcp_catalog.is_installed("demo")
