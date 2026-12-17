@@ -4,3 +4,13 @@
 id = "GHSA-g3hv-75wg-m249"
 ignoreUntil = 2027-01-31T00:00:00Z
 reason = "minimatch 9.0.9/10.2.5 is a dev-only build dependency; the only patched release (11.0.1) is a major-version jump, so this is a time-limited exception approved by the AI System Owner on 2026-11-08 pending upstream updates."
+
+[[IgnoredVulns]]
+id = "GHSA-c859-jr93-m5j4"
+ignoreUntil = 2027-01-31T00:00:00Z
+reason = "minimatch 9.0.9/10.2.5 is a dev-only build dependency (electron-builder / app-builder-lib / @typescript-eslint); the patched release (11.0.8) is a major-version jump, so this time-limited exception awaits AI System Owner approval on merge pending upstream updates."
+
+[[IgnoredVulns]]
+id = "GHSA-c6wh-w8c3-cv3g"
+ignoreUntil = 2027-01-31T00:00:00Z
+reason = "glob 7.2.3 is a dev-only build dependency under @electron/asar@3.4.1 and rimraf@2.6.3; the patched release (14.0.6) is a breaking major-version jump (drops callback API), so this time-limited exception awaits AI System Owner approval on merge pending upstream updates."
