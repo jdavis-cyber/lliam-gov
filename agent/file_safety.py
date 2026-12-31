@@ -119,8 +119,9 @@ def get_write_block_error(path: str, *, cwd: str) -> Optional[str]:
 def get_protected_write_error(path: str, *, cwd: str) -> Optional[str]:
     """Return the denial reason for a protected file, whatever the safe roots are.
 
-    Relative paths are anchored at the operation's cwd. Check both the supplied name and the real target, including dangling
-    symlinks used to create files. Environment-file denials have no override.
+    Relative paths are anchored at the operation's cwd. Check both the supplied
+    name and the real target, including dangling symlinks used to create files.
+    Environment-file denials have no override.
     """
     expanded = os.path.join(cwd, os.path.expanduser(str(path)))
     resolved = os.path.realpath(expanded)
@@ -147,6 +148,12 @@ def get_protected_write_error(path: str, *, cwd: str) -> Optional[str]:
     for spelling in (resolved, *canonical):
         targets |= _other_spellings(spelling, known)
     if targets & denied_paths or any(t.startswith(p) for t in targets for p in prefixes):
+        return denied
+    # Case-folded for the reason _in_home_area gives: the file may not exist yet.
+    folded = {target.casefold() for target in targets}
+    if folded & {name.casefold() for name in policy_files} or any(
+        t.startswith(p.casefold()) for t in folded for p in policy_folders
+    ):
         return denied
 
     if _in_home_area(targets, _PROTECTED_AREAS):
@@ -181,27 +188,32 @@ _PROTECTED_AREAS = ("auth.json", "auth/google_oauth.json", ".anthropic_oauth.jso
 
 def _configured_policy_paths() -> tuple[set[str], list[str]]:
     """Policy files the configuration names, and policy folders outside the home."""
-    install = Path(__file__).resolve().parent.parent
-    folders = [install / "policy"]
-    names = [getenv_compat("SKILL_POLICY"), getenv_compat("INPUT_POLICY")]
-    overlay = getenv_compat("CONFIG")
-    if overlay:
-        names.append(overlay)
-        folders.append(Path(overlay).expanduser().parent / "policy")
+    def mapping(value) -> dict:
+        return value if isinstance(value, dict) else {}
+
     try:
         from lliam_cli.config import load_config
-        security = load_config().get("security") or {}
+        security = mapping(load_config().get("security"))
     except Exception:
         security = {}
+    install = Path(__file__).resolve().parent.parent
+    overlay = getenv_compat("CONFIG")
+    names = [getenv_compat("SKILL_POLICY"), getenv_compat("INPUT_POLICY"), overlay]
     names += [security.get(key) for key in (
         "provider_allowlist_path", "mcp_allowlist_path", "model_cards_path", "model_manifest_path")]
-    names += [(security.get(key) or {}).get("policy_path") for key in ("egress", "tool_risk_policy")]
-    files = {
-        os.path.realpath(base / Path(str(name).strip()).expanduser())
-        for name in names if name and str(name).strip()
-        for base in (_lliam_home_path(), install)
-    }
-    return files, [os.path.realpath(folder) + os.sep for folder in folders]
+    names += [mapping(security.get(key)).get("policy_path") for key in ("egress", "tool_risk_policy")]
+    files, folders = set(), [os.path.realpath(install / "policy") + os.sep]
+    for name in names:
+        if not name or not str(name).strip():
+            continue
+        try:
+            path = Path(str(name).strip()).expanduser()
+            files |= {os.path.realpath(base / path) for base in (_lliam_home_path(), install)}
+            if name == overlay:
+                folders.append(os.path.realpath(path.parent / "policy") + os.sep)
+        except (OSError, RuntimeError, ValueError):
+            continue  # an unusable name protects nothing, and must not unprotect the rest
+    return files, folders
 
 
 def macos_canonical_paths(path: str) -> set[str]:

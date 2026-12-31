@@ -567,15 +567,42 @@ def test_policy_files_named_in_the_configuration_write_denied(tmp_path, monkeypa
     monkeypatch.setattr(cfg_mod, "load_config", lambda *a, **k: {"security": {
         "provider_allowlist_path": str(custom / "providers.yaml"),
         "mcp_allowlist_path": "lists/mcp.yaml",
+        "model_cards_path": str(custom / "cards.yaml"),
+        "model_manifest_path": str(custom / "manifest.yaml"),
         "egress": {"policy_path": str(custom / "egress.yaml")},
-        "tool_risk_policy": None,
+        "tool_risk_policy": {"policy_path": str(custom / "tool-risk.yaml")},
     }})
     monkeypatch.setenv("LLIAM_CONFIG", str(custom / "overlay.yaml"))
     monkeypatch.setenv("LLIAM_SKILL_POLICY", str(custom / "skills.yaml"))
-    for denied in ("providers.yaml", "egress.yaml", "overlay.yaml", "skills.yaml", "policy/input-trust-policy.yaml"):
+    monkeypatch.setenv("LLIAM_INPUT_POLICY", str(custom / "input.yaml"))
+    for denied in ("providers.yaml", "PROVIDERS.yaml", "cards.yaml", "manifest.yaml", "egress.yaml", "tool-risk.yaml",
+                   "overlay.yaml", "skills.yaml", "input.yaml", "policy/input-trust-policy.yaml"):
         assert fs.is_write_denied(str(custom / denied)), denied
     assert fs.is_write_denied(str(root / "lists/mcp.yaml"))
     assert not fs.is_write_denied(str(custom / "notes.txt"))
+
+
+@pytest.mark.parametrize("broken", [
+    "strict", ["a"], {"egress": "strict"}, {"egress": ["a"]}, {"tool_risk_policy": "policy/x.yaml"},
+    {"mcp_allowlist_path": "~nosuchuser/x.yaml"}, {"mcp_allowlist_path": "a\0b"},
+])
+def test_a_malformed_security_block_neither_breaks_writes_nor_drops_protection(tmp_path, monkeypatch, broken):
+    import agent.file_safety as fs
+    from lliam_cli import config as cfg_mod
+
+    root, custom = tmp_path / ".lliam", tmp_path / "custom"
+    root.mkdir()
+    custom.mkdir()
+    monkeypatch.setattr(fs, "_lliam_home_path", lambda: root)
+    monkeypatch.setattr(fs, "_lliam_root_path", lambda: root)
+    if isinstance(broken, dict):
+        broken = {**broken, "provider_allowlist_path": str(custom / "providers.yaml")}
+    monkeypatch.setattr(cfg_mod, "load_config", lambda *a, **k: {"security": broken})
+    monkeypatch.setenv("LLIAM_CONFIG", "~nosuchuser/overlay.yaml")
+    assert not fs.is_write_denied(str(custom / "notes.txt"))
+    assert fs.is_write_denied(str(root / "policy/provider-allowlist.yaml"))
+    if isinstance(broken, dict):
+        assert fs.is_write_denied(str(custom / "providers.yaml"))
 
 
 def test_the_installed_policy_folder_write_denied():
