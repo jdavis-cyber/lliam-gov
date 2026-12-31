@@ -195,6 +195,25 @@ class TestMcpAdd:
         assert "allowlist" in capsys.readouterr().out
         assert "test-server" not in mcp_config._get_mcp_servers()
 
+    def test_approved_add_saves_only_the_approved_tools(self, monkeypatch, capsys):
+        """Strict mode must still accept an approved server, within its scope."""
+        from lliam_cli import mcp_config
+        from tools import mcp_allowlist
+
+        policy = {"approved_servers": [{
+            "name": "test-server", "command": "uvx", "args": ["demo"],
+            "scope": {"include": ["read", "search"]},
+        }]}
+        monkeypatch.setattr(mcp_allowlist, "mcp_enforcement_enabled", lambda: True)
+        monkeypatch.setattr(mcp_allowlist, "_load_policy", lambda: policy)
+        monkeypatch.setattr(mcp_config, "_probe_single_server",
+                            lambda *a, **kw: [("read", ""), ("delete", ""), ("search", "")])
+        monkeypatch.setattr("builtins.input", lambda *a: "y")
+        mcp_config.cmd_mcp_add(_make_args(mcp_command="uvx", args=["demo"]))
+        saved = mcp_config._get_mcp_servers()["test-server"]
+        assert saved["tools"]["include"] == ["read", "search"]
+        assert mcp_allowlist.check_mcp_server("test-server", saved).allowed
+
     def test_add_no_transport(self, capsys):
         """Must specify --url or --command."""
         from lliam_cli.mcp_config import cmd_mcp_add

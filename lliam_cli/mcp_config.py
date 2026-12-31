@@ -214,10 +214,18 @@ def _resolve_mcp_server_config(config: dict) -> dict:
 
 
 def mcp_install_denial(name: str, config: dict) -> Optional[str]:
-    """Return the allowlist refusal for a proposed server, or None if approved."""
-    from tools.mcp_allowlist import check_mcp_server, mcp_enforcement_enabled
+    """Return the allowlist refusal for a proposed server, or None if approved.
+
+    When the allowlist is enforced and ``config`` names no tools yet, it is given
+    the approved ones, so the server that gets saved can also load.
+    """
+    from tools.mcp_allowlist import approved_tools, check_mcp_server, mcp_enforcement_enabled
 
     if mcp_enforcement_enabled():
+        if not (config.get("tools") or {}).get("include"):
+            include = approved_tools(name)
+            if include:
+                config.setdefault("tools", {})["include"] = include
         config = _resolve_mcp_server_config(config)
     decision = check_mcp_server(name, config)
     if not decision.allowed:
@@ -457,6 +465,14 @@ def cmd_mcp_add(args):
         return
 
     # ── Tool selection ────────────────────────────────────────────────
+
+    approved = (server_config.get("tools") or {}).get("include")
+    if approved:
+        tools = [t for t in tools if t[0] in approved]
+        if not tools:
+            _error("The server offers none of its approved tools — server not saved.")
+            return
+        server_config["tools"]["include"] = [t[0] for t in tools]
 
     print()
     _success(f"Connected! Found {len(tools)} tool(s) from '{name}':")

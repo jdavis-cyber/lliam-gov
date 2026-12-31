@@ -133,6 +133,21 @@ class TestMcpEndpoints:
         assert "allowlist" in r.json()["detail"]
         assert self.client.get("/api/mcp/servers").json()["servers"] == []
 
+    def test_approved_custom_add_saves_approved_scope(self, monkeypatch):
+        from tools import mcp_allowlist
+
+        policy = {"approved_servers": [{
+            "name": "demo", "command": "uvx", "args": ["demo"], "scope": {"include": ["read"]},
+        }]}
+        monkeypatch.setattr(mcp_allowlist, "mcp_enforcement_enabled", lambda: True)
+        monkeypatch.setattr(mcp_allowlist, "_load_policy", lambda: policy)
+        r = self.client.post("/api/mcp/servers", json={
+            "name": "demo", "command": "uvx", "args": ["demo"],
+        })
+        assert r.status_code == 200
+        from lliam_cli.mcp_config import _get_mcp_servers
+        assert mcp_allowlist.check_mcp_server("demo", _get_mcp_servers()["demo"]).allowed
+
     def test_denied_catalog_install_has_no_side_effects(self, monkeypatch):
         """A denied git install must not save secrets or launch a CLI job."""
         from unittest.mock import patch
