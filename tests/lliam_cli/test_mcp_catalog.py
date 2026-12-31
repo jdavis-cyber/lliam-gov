@@ -10,6 +10,7 @@ from __future__ import annotations
 from pathlib import Path
 from unittest.mock import patch
 
+import re
 import pytest
 import yaml
 
@@ -809,6 +810,8 @@ class TestShippedCatalog:
         # whatever exists.
         for m in manifests:
             entry = _parse_manifest(m)
+            if entry.install:  # a branch or tag can move to unreviewed code
+                assert re.fullmatch(r"[0-9a-f]{40}", entry.install.ref), entry.name
             assert entry.name
             assert entry.description
             assert entry.transport.type in ("stdio", "http")
@@ -850,6 +853,26 @@ def test_git_install_requires_approved_identity_and_scope(
             run.assert_not_called()
             assert not (_isolate_lliam_home / "mcp-installs").exists()
             assert not mcp_catalog.is_installed("demo")
+
+
+@pytest.mark.parametrize("probed", [None, ["read", "delete"], ["read", "search"]])
+def test_approved_install_can_load(catalog_dir, monkeypatch, probed):
+    """What the install saves must be what the runtime check accepts."""
+    from lliam_cli import mcp_catalog
+    from tools import mcp_allowlist
+
+    _write_manifest(catalog_dir, "demo", _basic_manifest())
+    config = mcp_catalog._build_server_config(_entry("demo"), None)
+    policy = {"approved_servers": [{
+        "name": "demo", "command": config["command"], "args": config.get("args", []),
+        "scope": {"include": ["read", "search"]}}]}
+    monkeypatch.setattr(mcp_allowlist, "mcp_enforcement_enabled", lambda: True)
+    monkeypatch.setattr(mcp_allowlist, "_load_policy", lambda: policy)
+    monkeypatch.setattr(mcp_catalog, "_probe_tools", lambda name: probed and [(t, "") for t in probed])
+    mcp_catalog.install_entry(_entry("demo"))
+    saved = mcp_catalog.installed_servers()["demo"]
+    assert mcp_allowlist.check_mcp_server("demo", saved).allowed
+    assert "delete" not in saved["tools"]["include"]
 
 
 def test_denied_catalog_package_never_probes(catalog_dir, monkeypatch):

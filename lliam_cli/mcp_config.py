@@ -9,6 +9,7 @@ configuration in ~/.hermes/config.yaml under the ``mcp_servers`` key.
 """
 
 import asyncio
+import copy
 import logging
 import os
 import re
@@ -244,6 +245,11 @@ def _probe_single_server(
     issues = validate_mcp_server_entry(name, config)
     if issues:
         raise ValueError("; ".join(issues))
+    # Connecting starts the server, so an unapproved one already in the config
+    # is refused here too. The copy keeps the caller's entry as it is.
+    denial = mcp_install_denial(name, copy.deepcopy(config))
+    if denial:
+        raise ValueError(denial)
 
     from tools.mcp_tool import (
         _ensure_mcp_loop,
@@ -332,6 +338,7 @@ def cmd_mcp_add(args):
     raw_env = getattr(args, "env", None)
 
     server_config: Dict[str, Any] = {}
+    new_key = ""
     try:
         explicit_env = _parse_env_assignments(raw_env)
         url, command, cmd_args, _preset_applied = _apply_mcp_preset(
@@ -425,9 +432,7 @@ def cmd_mcp_add(args):
                 else:
                     api_key = _prompt("API key / Bearer token", password=True)
                     if api_key:
-                        api_key = _strip_bearer_prefix(api_key)
-                        save_env_value(env_key, api_key)
-                        _success(f"Saved to {display_lliam_home()}/.env as {env_key}")
+                        api_key = new_key = _strip_bearer_prefix(api_key)
 
                 # Set header with env var interpolation
                 if api_key or existing_key:
@@ -440,6 +445,9 @@ def cmd_mcp_add(args):
     if denial:
         _error(denial)
         return
+    if new_key:
+        save_env_value(env_key, new_key)
+        _success(f"Saved to {display_lliam_home()}/.env as {env_key}")
 
     # ── Discovery: connect and list tools ─────────────────────────────
 

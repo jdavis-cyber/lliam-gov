@@ -8372,6 +8372,7 @@ def _write_profile_mcp_servers(profile_dir: Path, servers: List["MCPServerCreate
     Returns the number of servers written.
     """
     from lliam_constants import set_lliam_home_override, reset_lliam_home_override
+    from lliam_cli.mcp_config import mcp_install_denial
     from lliam_cli.mcp_security import validate_mcp_server_entry
 
     written = 0
@@ -8401,6 +8402,10 @@ def _write_profile_mcp_servers(profile_dir: Path, servers: List["MCPServerCreate
             issues = validate_mcp_server_entry(name, entry)
             if issues:
                 _log.warning("Profile-create: skipping MCP server '%s': %s", name, "; ".join(issues))
+                continue
+            denial = mcp_install_denial(name, entry)
+            if denial:
+                _log.warning("Profile-create: skipping MCP server '%s': %s", name, denial)
                 continue
             mcp[name] = entry
             written += 1

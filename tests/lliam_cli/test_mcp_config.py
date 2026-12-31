@@ -195,6 +195,18 @@ class TestMcpAdd:
         assert "allowlist" in capsys.readouterr().out
         assert "test-server" not in mcp_config._get_mcp_servers()
 
+    def test_denied_add_saves_no_key(self, monkeypatch, capsys):
+        from lliam_cli import mcp_config
+        from tools import mcp_allowlist
+
+        monkeypatch.setattr(mcp_allowlist, "mcp_enforcement_enabled", lambda: True)
+        monkeypatch.setattr(mcp_allowlist, "_load_policy", lambda: {})
+        monkeypatch.setattr(mcp_config, "_confirm", lambda *a, **kw: True)
+        monkeypatch.setattr(mcp_config, "_prompt", lambda *a, **kw: "sk-test")
+        monkeypatch.setattr(mcp_config, "save_env_value", lambda *a: pytest.fail("key saved"))
+        mcp_config.cmd_mcp_add(_make_args(url="https://mcp.example.com"))
+        assert "allowlist" in capsys.readouterr().out
+
     def test_approved_add_saves_only_the_approved_tools(self, monkeypatch, capsys):
         """Strict mode must still accept an approved server, within its scope."""
         from lliam_cli import mcp_config

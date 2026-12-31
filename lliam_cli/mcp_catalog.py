@@ -516,8 +516,22 @@ def _probe_tools(name: str) -> Optional[List[tuple]]:
         return None
 
 
+def _enforced_tools(name: str) -> List[str]:
+    """Tools an enforced allowlist approves for *name*; empty when there is no cap."""
+    from tools.mcp_allowlist import approved_tools, mcp_enforcement_enabled
+
+    return approved_tools(name) if mcp_enforcement_enabled() else []
+
+
 def _write_tools_include(name: str, include: Optional[List[str]]) -> None:
-    """Persist or clear ``mcp_servers.<name>.tools.include``."""
+    """Persist or clear ``mcp_servers.<name>.tools.include``.
+
+    An enforced allowlist caps the list: the server would not load without one,
+    or with a tool outside it.
+    """
+    approved = _enforced_tools(name)
+    if approved:
+        include = approved if include is None else [t for t in include if t in approved]
     cfg = load_config()
     servers = cfg.setdefault("mcp_servers", {})
     server_entry = servers.get(name) or {}
@@ -558,14 +572,21 @@ def _apply_tool_selection(
     print()
     print(color(f"  Probing '{entry.name}' for available tools...", Colors.CYAN))
     probed = _probe_tools(entry.name)
+    approved = _enforced_tools(entry.name)
+    if probed and approved:
+        probed = [t for t in probed if t[0] in approved]
+        if not probed:
+            _write_tools_include(entry.name, [])
+            print(color("  The server offers none of its approved tools.", Colors.YELLOW))
+            return
 
     # Probe failure path
     if probed is None:
-        manifest_default = entry.tools.default_enabled
+        manifest_default = entry.tools.default_enabled or approved
         if manifest_default:
             _write_tools_include(entry.name, manifest_default)
             print(color(
-                f"  Couldn\'t probe server. Applied manifest default "
+                f"  Couldn\'t probe server. Applied the default "
                 f"({len(manifest_default)} tools). "
                 f"Run `lliam-gov mcp configure {entry.name}` after the server "
                 "is reachable to refine.",
@@ -643,7 +664,7 @@ def _apply_tool_selection(
         ))
         return
 
-    if len(chosen_indices) == len(probed):
+    if len(chosen_indices) == len(probed) and not approved:
         # Everything selected — clear filter for the cleanest config shape.
         # NOTE: this means any tools the server adds later (e.g. a future MCP
         # version) will also be auto-enabled. To pin to the current set,
