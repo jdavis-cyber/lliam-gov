@@ -686,7 +686,7 @@ def _classify_file_write(path_arg: str) -> str:
     if roots:
         for root in roots:
             if resolved == root or resolved.startswith(root + os.sep):
-                return "file_write.in_safe_root"
+                return "file_write.sensitive_path" if fs.is_write_denied(resolved) else "file_write.in_safe_root"
         return "file_write.outside_safe_root"
     # No safe root configured: the denylist above still applied; the remaining
     # writes are the shipped-permissive default → bounded-mutation tier.

@@ -312,6 +312,12 @@ def test_profile_mcp_write_and_probe_follow_the_allowlist(tmp_path, monkeypatch)
     with pytest.raises(ValueError, match="allowlist"):
         mcp_config._probe_single_server("other", {"command": "uvx", "args": ["demo"]})
 
+    # A server the runtime would load can be tested, even if its policy entry also lists a write tool it can't use.
+    policy["approved_servers"][0]["scope"]["include"] = ["read", "delete_note"]
+    monkeypatch.setattr(mcp_tool, "_ensure_mcp_loop", lambda: (_ for _ in ()).throw(RuntimeError("server reached")))
+    with pytest.raises(RuntimeError, match="server reached"):
+        mcp_config._probe_single_server("good", {"command": "uvx", "args": ["demo"], "tools": {"include": ["read"]}})
+
 
 def test_profile_mcp_write_skips_dangerous_entry(tmp_path):
     from lliam_cli.config import load_config

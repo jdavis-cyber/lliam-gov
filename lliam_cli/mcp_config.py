@@ -246,9 +246,11 @@ def _probe_single_server(
     if issues:
         raise ValueError("; ".join(issues))
     # Connecting starts the server, so an unapproved one already in the config
-    # is refused here too. The saved tools are left out: listing tools uses none,
-    # and `mcp configure` must reach the server to correct a wrong list.
-    denial = mcp_install_denial(name, {key: copy.deepcopy(value) for key, value in config.items() if key != "tools"})
+    # is refused here too. One refused only for its saved tools is still reached:
+    # listing tools uses none, and `mcp configure` must be able to correct the list.
+    denial = mcp_install_denial(name, copy.deepcopy(config))
+    if denial:
+        denial = mcp_install_denial(name, {key: copy.deepcopy(value) for key, value in config.items() if key != "tools"})
     if denial:
         raise ValueError(denial)
 

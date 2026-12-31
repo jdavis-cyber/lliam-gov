@@ -476,3 +476,45 @@ def test_write_denied_through_macos_path_aliases(tmp_path, monkeypatch, exists):
     assert fs.is_write_denied(f"{climb}/auth.json")
     assert fs.is_write_denied(f"{climb}/../.netrc")
     assert not fs.is_write_denied(f"{climb}/../notes.txt")
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="macOS path aliases")
+def test_checking_a_named_pipe_does_not_open_it(tmp_path, monkeypatch):
+    """Opening it, even for a moment, lets a waiting writer go on and then breaks it."""
+    import agent.file_safety as fs
+
+    pipe = tmp_path / "pipe"
+    os.mkfifo(pipe)
+    opened, real_open = [], os.open
+    monkeypatch.setattr(os, "open", lambda path, *a, **k: opened.append(os.fspath(path)) or real_open(path, *a, **k))
+    assert not fs.is_write_denied(str(pipe))
+    assert opened and not [path for path in opened if path.endswith("/pipe")]
+
+
+@pytest.mark.skipif(sys.platform != "darwin" or os.geteuid() == 0, reason="macOS path aliases; root reads everything")
+def test_write_denied_when_an_inode_path_cannot_be_named(tmp_path):
+    """A folder that can be written but not read can't be opened, so its real path stays unknown."""
+    import agent.file_safety as fs
+
+    folder = tmp_path / "drop"
+    folder.mkdir()
+    info = folder.stat()
+    folder.chmod(0o300)
+    try:
+        assert fs.is_write_denied(f"/.vol/{info.st_dev}/{info.st_ino}/new.txt")
+        assert not fs.is_write_denied(str(folder / "new.txt"))
+    finally:
+        folder.chmod(0o700)
+
+
+def test_policy_calls_a_protected_file_sensitive_inside_a_safe_root(tmp_path, monkeypatch):
+    import agent.file_safety as fs
+    from tools import tool_policy
+
+    root = Path(os.path.realpath(tmp_path)) / ".lliam"
+    root.mkdir()
+    monkeypatch.setattr(fs, "_lliam_home_path", lambda: root)
+    monkeypatch.setattr(fs, "_lliam_root_path", lambda: root)
+    monkeypatch.setattr(fs, "get_safe_write_roots", lambda: {str(root.parent)})
+    assert tool_policy._classify_file_write(str(root / "killswitch.state")) == "file_write.sensitive_path"
+    assert tool_policy._classify_file_write(str(root / "notes.txt")) == "file_write.in_safe_root"

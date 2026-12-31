@@ -113,6 +113,8 @@ def get_write_block_error(path: str, *, cwd: str) -> Optional[str]:
     expanded = os.path.join(cwd, os.path.expanduser(str(path)))
     resolved = os.path.realpath(expanded)
     canonical = macos_canonical_paths(expanded)
+    if any(candidate.casefold().startswith("/.vol/") for candidate in canonical):
+        return f"Write denied: the real location of '{path}' can't be read; use its ordinary path."
     if any(
         is_project_env_basename(os.path.basename(candidate))
         for candidate in (expanded, resolved, *canonical)
@@ -189,12 +191,17 @@ def _macos_canonical(path: str) -> str:
     yet keeps its spelling.
     """
     import fcntl
+    import stat
 
     current, rest = path, ""
     while True:
         try:
-            # O_EVTONLY (0x8000) asks for no read access; O_NONBLOCK never waits on a pipe.
-            fd = os.open(current, 0x8000 | os.O_NONBLOCK)
+            # Opening a pipe or terminal affects the program using it, so those keep
+            # their name under the real folder. O_EVTONLY (0x8000) asks for no read access.
+            mode = os.stat(current).st_mode
+            if not (stat.S_ISREG(mode) or stat.S_ISDIR(mode)):
+                raise OSError("not a file or folder")
+            fd = os.open(current, 0x8000 | os.O_NONBLOCK | os.O_NOCTTY)
         except (OSError, ValueError):
             parent, name = os.path.split(current)
             if parent == current:
