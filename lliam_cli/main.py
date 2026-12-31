@@ -5804,6 +5804,54 @@ def _atomic_replace_dir(src: str, dst: str) -> None:
         shutil.rmtree(backup, ignore_errors=True)
 
 
+def _sync_bundled_skills() -> None:
+    """Sync bundled skills to the selected profile first, then to its siblings."""
+    # Seed once per profile in a subprocess with the exact target home.
+    # An in-process sync can still hold paths from a previously active home.
+    try:
+        from lliam_constants import get_lliam_home
+        from lliam_cli.profiles import (
+            list_profiles,
+            seed_profile_skills,
+        )
+
+        def sync_profile(path, name):
+            try:
+                r = seed_profile_skills(path, quiet=True)
+                if r and r.get("skipped_opt_out"):
+                    status = "opted out (--no-skills)"
+                elif r:
+                    copied = len(r.get("copied", []))
+                    updated = len(r.get("updated", []))
+                    modified = len(r.get("user_modified", []))
+                    parts = []
+                    if copied:
+                        parts.append(f"+{copied} new")
+                    if updated:
+                        parts.append(f"↑{updated} updated")
+                    if modified:
+                        parts.append(f"~{modified} user-modified")
+                    status = ", ".join(parts) if parts else "up to date"
+                else:
+                    status = "sync failed"
+                print(f"  {name}: {status}")
+            except Exception as pe:
+                print(f"  {name}: error ({pe})")
+
+        print()
+        print("→ Syncing bundled skills to all profiles...")
+        active_home = get_lliam_home().resolve()
+        sync_profile(active_home, "active")
+        synced = {active_home}
+        for profile in list_profiles():
+            path = profile.path.resolve()
+            if path not in synced:
+                sync_profile(path, profile.name)
+                synced.add(path)
+    except Exception as exc:
+        print(f"  Could not finish syncing profile skills: {exc}")
+
+
 def _update_via_zip(args):
     """Update Lliam-GOV by downloading a ZIP archive.
 
@@ -5955,30 +6003,7 @@ def _update_via_zip(args):
     _update_node_dependencies()
     _build_web_ui(PROJECT_ROOT / "web")
 
-    # Sync skills
-    try:
-        from tools.skills_sync import sync_skills
-
-        print("→ Syncing bundled skills...")
-        result = sync_skills(quiet=True)
-        if result["copied"]:
-            print(f"  + {len(result['copied'])} new: {', '.join(result['copied'])}")
-        if result.get("updated"):
-            print(
-                f"  ↑ {len(result['updated'])} updated: {', '.join(result['updated'])}"
-            )
-        if result.get("user_modified"):
-            print(f"  ~ {len(result['user_modified'])} user-modified (kept)")
-            print(
-                "    → see them: lliam-gov skills list-modified  "
-                "(diff/reset to resume updates)"
-            )
-        if result.get("cleaned"):
-            print(f"  − {len(result['cleaned'])} removed from manifest")
-        if not result["copied"] and not result.get("updated"):
-            print("  ✓ Skills are up to date")
-    except Exception:
-        pass
+    _sync_bundled_skills()
 
     # Seed the model-catalog disk cache from the freshly-unpacked checkout
     # (same rationale as the git-pull path in _cmd_update_impl). Non-fatal.
@@ -8903,63 +8928,28 @@ def _cmd_update_impl(args):
         except Exception:
             pass  # non-fatal — worst case a lazy import fails gracefully
 
-        # Seed once per profile in a subprocess with the exact target home.
-        # An in-process sync can still hold paths from a previously active home.
+        _sync_bundled_skills()
+
+        # A profile created before the .env-seeding fix (#44792) has no .env.
+        # Copy the default install's into the selected one only: another
+        # profile may lack one on purpose, so name it instead.
         try:
             from lliam_constants import get_lliam_home
-            from lliam_cli.profiles import (
-                list_profiles,
-                seed_profile_skills,
-            )
+            from lliam_cli.profiles import backfill_profile_env, list_profiles
 
-            def sync_profile(path, name):
-                try:
-                    r = seed_profile_skills(path, quiet=True)
-                    if r and r.get("skipped_opt_out"):
-                        status = "opted out (--no-skills)"
-                    elif r:
-                        copied = len(r.get("copied", []))
-                        updated = len(r.get("updated", []))
-                        modified = len(r.get("user_modified", []))
-                        parts = []
-                        if copied:
-                            parts.append(f"+{copied} new")
-                        if updated:
-                            parts.append(f"↑{updated} updated")
-                        if modified:
-                            parts.append(f"~{modified} user-modified")
-                        status = ", ".join(parts) if parts else "up to date"
-                    else:
-                        status = "sync failed"
-                    print(f"  {name}: {status}")
-                except Exception as pe:
-                    print(f"  {name}: error ({pe})")
-
-            print()
-            print("→ Syncing bundled skills to all profiles...")
             active_home = get_lliam_home()
-            sync_profile(active_home, "active")
-            synced = {active_home}
-            for profile in list_profiles():
-                if profile.path not in synced:
-                    sync_profile(profile.path, profile.name)
-                    synced.add(profile.path)
-        except Exception as exc:
-            print(f"  Could not finish syncing profile skills: {exc}")
-
-        # Backfill per-profile .env files for profiles created before the
-        # .env-seeding fix (#44792). Copies the default install's .env so
-        # those profiles keep the credentials they were effectively using.
-        try:
-            from lliam_cli.profiles import backfill_profile_envs
-
-            backfilled = backfill_profile_envs(quiet=True)
-            if backfilled:
+            if backfill_profile_env(active_home, quiet=True):
                 print()
-                print(
-                    f"→ Seeded .env for {len(backfilled)} profile(s) "
-                    f"(copied from default): {', '.join(backfilled)}"
-                )
+                print(f"→ Seeded .env for {active_home.name} (copied from default)")
+            missing = [
+                p.name
+                for p in list_profiles()
+                if p.name != "default" and not (p.path / ".env").exists()
+            ]
+            if missing:
+                print()
+                print(f"  No .env in: {', '.join(missing)}")
+                print("    → to share the default profile's keys, copy its .env there")
         except Exception:
             pass  # profiles module not available or no profiles
 

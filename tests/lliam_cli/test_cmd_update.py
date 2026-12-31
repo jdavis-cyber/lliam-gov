@@ -1,6 +1,7 @@
 """Tests for cmd_update — branch fallback when remote branch doesn't exist."""
 
 import subprocess
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -551,6 +552,55 @@ class TestCmdUpdateProfileSkillSync:
         assert events[:2] == [("seed", selected), ("list", None)]
         assert events.count(("seed", selected)) == 1
         assert "unavailable profile directory" in capsys.readouterr().out
+
+    @patch("shutil.which", return_value=None)
+    @patch("subprocess.run")
+    def test_update_copies_keys_only_into_the_selected_profile(
+        self, mock_run, _mock_which, mock_args, capsys, tmp_path, monkeypatch
+    ):
+        monkeypatch.setattr(Path, "home", lambda: tmp_path)
+        root = tmp_path / ".hermes"
+        selected, other = (root / "profiles" / name for name in ("selected", "other"))
+        for profile in (selected, other):
+            profile.mkdir(parents=True)
+        (root / ".env").write_text("OPENROUTER_API_KEY=root-key\n")
+        monkeypatch.setenv("LLIAM_HOME", str(selected))
+        monkeypatch.setenv("HERMES_HOME", str(selected))
+        mock_run.side_effect = _make_run_side_effect(commit_count="1")
+        profiles = [SimpleNamespace(name=p.name, path=p) for p in (selected, other)]
+
+        with (
+            patch("lliam_cli.profiles.list_profiles", return_value=profiles),
+            patch("lliam_cli.profiles.seed_profile_skills", return_value=None),
+        ):
+            cmd_update(mock_args)
+
+        assert (selected / ".env").read_text() == "OPENROUTER_API_KEY=root-key\n"
+        assert not (other / ".env").exists()
+        assert "No .env in: other" in capsys.readouterr().out
+
+    @pytest.mark.parametrize("spelling", ["link", "relative"])
+    @patch("shutil.which", return_value=None)
+    @patch("subprocess.run")
+    def test_a_home_spelled_another_way_is_synced_once(
+        self, mock_run, _mock_which, mock_args, tmp_path, monkeypatch, spelling
+    ):
+        home = tmp_path / "home"
+        home.mkdir()
+        monkeypatch.chdir(tmp_path)
+        if spelling == "link":
+            (tmp_path / "link").symlink_to(home)
+        monkeypatch.setenv("LLIAM_HOME", str(tmp_path / "link") if spelling == "link" else "home")
+        mock_run.side_effect = _make_run_side_effect(commit_count="1")
+        synced = []
+
+        with (
+            patch("lliam_cli.profiles.list_profiles", return_value=[SimpleNamespace(name="default", path=home)]),
+            patch("lliam_cli.profiles.seed_profile_skills", side_effect=lambda path, quiet=False: synced.append(path)),
+        ):
+            cmd_update(mock_args)
+
+        assert synced == [home.resolve()]
 
     @patch("shutil.which", return_value=None)
     @patch("subprocess.run")

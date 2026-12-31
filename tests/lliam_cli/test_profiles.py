@@ -34,7 +34,7 @@ from lliam_cli.profiles import (
     seed_profile_skills,
     has_bundled_skills_opt_out,
     NO_BUNDLED_SKILLS_MARKER,
-    backfill_profile_envs,
+    backfill_profile_env,
 )
 from lliam_cli.config import DEFAULT_CONFIG
 
@@ -497,11 +497,11 @@ class TestNoSkillsOptOut:
 # ===================================================================
 
 class TestBackfillProfileEnvs:
-    """Tests for backfill_profile_envs() — the `lliam-gov update` pass that
-    gives pre-#44792 profiles (created before .env seeding) their own
+    """Tests for backfill_profile_env() — the `lliam-gov update` pass that
+    gives a selected pre-#44792 profile (created before .env seeding) its own
     .env, copied from the default install so credentials don't break."""
 
-    def test_copies_default_env_into_envless_profiles(self, profile_env):
+    def test_copies_default_env_into_the_selected_profile_only(self, profile_env):
         import stat
         tmp_path = profile_env
         (tmp_path / ".hermes" / ".env").write_text("OPENROUTER_API_KEY=root-key\n")
@@ -511,12 +511,11 @@ class TestBackfillProfileEnvs:
         (p1 / ".env").unlink()
         (p2 / ".env").unlink()
 
-        backfilled = backfill_profile_envs(quiet=True)
+        assert backfill_profile_env(p1, quiet=True) is True
 
-        assert sorted(backfilled) == ["old1", "old2"]
-        for p in (p1, p2):
-            assert (p / ".env").read_text() == "OPENROUTER_API_KEY=root-key\n"
-            assert stat.S_IMODE((p / ".env").stat().st_mode) == 0o600
+        assert (p1 / ".env").read_text() == "OPENROUTER_API_KEY=root-key\n"
+        assert stat.S_IMODE((p1 / ".env").stat().st_mode) == 0o600
+        assert not (p2 / ".env").exists()
 
     def test_never_overwrites_existing_profile_env(self, profile_env):
         tmp_path = profile_env
@@ -524,26 +523,24 @@ class TestBackfillProfileEnvs:
         p = create_profile("hasenv", no_alias=True)
         (p / ".env").write_text("KEY=mine\n")
 
-        backfilled = backfill_profile_envs(quiet=True)
-
-        assert backfilled == []
+        assert backfill_profile_env(p, quiet=True) is False
         assert (p / ".env").read_text() == "KEY=mine\n"
 
     def test_placeholder_when_default_has_no_env(self, profile_env):
         p = create_profile("noroot", no_alias=True)
         (p / ".env").unlink()
 
-        backfilled = backfill_profile_envs(quiet=True)
-
-        assert backfilled == ["noroot"]
+        assert backfill_profile_env(p, quiet=True) is True
         content = (p / ".env").read_text(encoding="utf-8")
         assert all(
             line.startswith("#") or not line.strip()
             for line in content.splitlines()
         )
 
-    def test_no_profiles_root_is_noop(self, profile_env):
-        assert backfill_profile_envs(quiet=True) == []
+    def test_default_home_is_left_alone(self, profile_env):
+        home = profile_env / ".hermes"
+        assert backfill_profile_env(home, quiet=True) is False
+        assert not (home / ".env").exists()
 
 
 # ===================================================================
