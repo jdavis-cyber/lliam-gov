@@ -1014,15 +1014,14 @@ def backfill_profile_env(profile_dir: Path, quiet: bool = False) -> bool:
 
     Returns whether a ``.env`` was written.
     """
-    profile_dir = profile_dir.resolve()
+    # Compared by real path: the profile, or the folder it links to, may be named.
+    name = next(
+        (p.name for p in list_profiles()
+         if p.name != "default" and p.path.resolve() == profile_dir.resolve()),
+        None,
+    )
     env_path = profile_dir / ".env"
-    if (
-        profile_dir.parent != _get_profiles_root().resolve()
-        or not _PROFILE_ID_RE.match(profile_dir.name)
-        or profile_dir.name == "default"
-        or not profile_dir.is_dir()
-        or env_path.exists()
-    ):
+    if name is None or env_path.exists():
         return False
 
     default_env = _get_default_lliam_home() / ".env"
@@ -1040,7 +1039,7 @@ def backfill_profile_env(profile_dir: Path, quiet: bool = False) -> bool:
         return True
     except OSError as e:
         if not quiet:
-            print(f"⚠ Could not seed .env for profile '{profile_dir.name}': {e}")
+            print(f"⚠ Could not seed .env for profile '{name}': {e}")
         return False
 
 

@@ -537,6 +537,23 @@ class TestBackfillProfileEnvs:
             for line in content.splitlines()
         )
 
+    def test_a_profile_kept_elsewhere_through_a_link_gets_its_env(self, profile_env):
+        (profile_env / ".hermes" / ".env").write_text("KEY=root\n")
+        elsewhere = profile_env / "elsewhere"
+        elsewhere.mkdir()
+        link = profile_env / ".hermes" / "profiles" / "linked"
+        link.parent.mkdir(exist_ok=True)
+        link.symlink_to(elsewhere, target_is_directory=True)
+
+        assert backfill_profile_env(link, quiet=True) is True
+        assert (elsewhere / ".env").read_text() == "KEY=root\n"
+
+    def test_a_folder_that_is_no_profile_gets_no_env(self, profile_env):
+        folder = profile_env / "project"
+        folder.mkdir()
+        assert backfill_profile_env(folder, quiet=True) is False
+        assert not (folder / ".env").exists()
+
     def test_default_home_is_left_alone(self, profile_env):
         home = profile_env / ".hermes"
         assert backfill_profile_env(home, quiet=True) is False

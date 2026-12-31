@@ -197,6 +197,8 @@ class TestPostSetup:
     @pytest.mark.parametrize("saved, argv, expected", [
         ({"path": "~/.hermes/mem0_qdrant"}, [], {"path": "~/.hermes/mem0_qdrant"}),
         ({"url": "http://qdrant.internal:6333"}, [], {"url": "http://qdrant.internal:6333"}),
+        ({"url": "http://q:6333", "api_key": "test-key", "collection_name": "team"}, [],
+         {"url": "http://q:6333", "api_key": "test-key", "collection_name": "team"}),
         ({"path": "/old"}, ["--oss-vector-path", "/new"], {"path": "/new"}),
         ({"path": "/old"}, ["--oss-vector-url", "http://new:6333"], {"url": "http://new:6333"}),
     ])
@@ -210,7 +212,7 @@ class TestPostSetup:
         (tmp_path / "mem0.json").write_text(json.dumps({"mode": "oss", "oss": {"vector_store": store}}))
         post_setup(str(tmp_path), {"memory": {}})
         config = json.loads((tmp_path / "mem0.json").read_text())["oss"]["vector_store"]["config"]
-        assert {k: v for k, v in config.items() if k in ("path", "url")} == expected
+        assert config == expected
 
     @pytest.mark.parametrize("saved", [
         None, "not json", "[]", '{"oss": null}',

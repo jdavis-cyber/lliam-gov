@@ -5823,18 +5823,24 @@ def _sync_bundled_skills() -> None:
                 elif r:
                     copied = len(r.get("copied", []))
                     updated = len(r.get("updated", []))
-                    modified = len(r.get("user_modified", []))
                     parts = []
                     if copied:
                         parts.append(f"+{copied} new")
                     if updated:
                         parts.append(f"↑{updated} updated")
-                    if modified:
-                        parts.append(f"~{modified} user-modified")
                     status = ", ".join(parts) if parts else "up to date"
                 else:
                     status = "sync failed"
                 print(f"  {name}: {status}")
+                for label, key in (("new", "copied"), ("updated", "updated")):
+                    if r and r.get(key):
+                        print(f"    {label}: {', '.join(r[key])}")
+                if r and r.get("user_modified"):
+                    print(f"    {len(r['user_modified'])} user-modified (kept)")
+                    print(
+                        "    → see them: lliam-gov skills list-modified  "
+                        "(diff/reset to resume updates)"
+                    )
             except Exception as pe:
                 print(f"  {name}: error ({pe})")
 

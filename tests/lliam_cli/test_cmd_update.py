@@ -579,6 +579,23 @@ class TestCmdUpdateProfileSkillSync:
         assert not (other / ".env").exists()
         assert "No .env in: other" in capsys.readouterr().out
 
+    def test_update_names_changed_skills_and_kept_edits(self, capsys, tmp_path, monkeypatch):
+        from lliam_cli.main import _sync_bundled_skills
+
+        monkeypatch.setenv("LLIAM_HOME", str(tmp_path))
+        result = {"copied": ["alpha"], "updated": ["beta"], "user_modified": ["gamma"]}
+        with (
+            patch("lliam_cli.profiles.list_profiles", return_value=[]),
+            patch("lliam_cli.profiles.seed_profile_skills", return_value=result),
+        ):
+            _sync_bundled_skills()
+
+        out = capsys.readouterr().out
+        assert "new: alpha" in out
+        assert "updated: beta" in out
+        assert "1 user-modified (kept)" in out
+        assert "lliam-gov skills list-modified" in out
+
     @pytest.mark.parametrize("spelling", ["link", "relative"])
     @patch("shutil.which", return_value=None)
     @patch("subprocess.run")
