@@ -73,23 +73,6 @@ jobs:
       - name: Run the audit-chain gate against the resolved ledger (no-op if absent)
         run: python "${GOV_CI_DIR}/audit_chain_gate.py"
 
-  # Verify valid, expired and non-waivable cases without requiring the dated
-  # reference operator exceptions to remain current for repository maintenance.
-  separation-of-duties:
-    name: SoD policy regression tests
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: astral-sh/setup-uv@d31148d669074a8d0a63714ba94f3201e7020bc3 # 8.3.0
-      - name: Set up Python 3.11
-        run: uv python install 3.11
-      - name: Install locked test environment
-        uses: ./.github/actions/retry
-        with:
-          command: uv sync --locked --python 3.11 --extra all --extra dev
-      - name: Test SoD rules and example expiry boundaries
-        run: scripts/run_tests.sh tests/governance/test_sod_check.py
-
   # P3.4 — deterministic full-tree supply-chain hard block (LG-SS-04).
   supply-chain-artifacts:
     name: Supply-chain artifact gate

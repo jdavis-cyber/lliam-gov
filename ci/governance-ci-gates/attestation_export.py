@@ -41,7 +41,6 @@ def _provenance(repo_root: Path) -> dict:
         "baseline_tag": baseline.get("git_tag"),
         "baseline_commit": baseline.get("git_commit"),
         "overlay": baseline.get("overlay") or "cli-config.gov.yaml",
-        "authorization_id": auth.get("authorization_id"),
     }
 
 

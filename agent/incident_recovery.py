@@ -352,8 +352,8 @@ def _effective_config(overlay_bytes: bytes) -> dict:
 def _unrestorable_records(b: Baseline, overlay_doc: dict) -> list[str]:
     """Governance records the baseline overlay names that recovery would leave
     missing: not restored from the baseline and not present in the checkout.
-    The strict startup gate refuses to serve without them, so releasing the
-    kill-switch onto such a baseline would leave the agent unable to start
+    Strict startup refuses to serve without some of them, so releasing the
+    kill-switch onto such a baseline could leave the agent unable to start
     (e.g. a baseline tagged before the records moved to policy/governed/)."""
     gov = overlay_doc.get("governance") if isinstance(overlay_doc, dict) else None
     if not isinstance(gov, dict):

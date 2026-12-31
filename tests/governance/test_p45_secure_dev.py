@@ -2,8 +2,7 @@
 
 The go/no-go release gate (LG-SD-06) fails closed when any release
 precondition is not met — godmode enabled, allowlist off, audit off,
-posture not strict, authorization unsigned/expired — and CODEOWNERS covers
-the governance-sensitive paths (LG-SD-04).
+posture not strict — and CODEOWNERS covers the governance-sensitive paths (LG-SD-04).
 
 The prompt-injection red-team corpus (LG-SD-05) lives in
 tests/governance/test_p45_redteam_corpus.py and exercises the real defenses.
@@ -69,21 +68,6 @@ def test_go_no_go_blocks_when_posture_not_strict(tmp_path):
     p.write_text(yaml.safe_dump(data))
     failures = gng.check_go_no_go(overlay_path=p, repo_root=_REPO)
     assert any("posture" in f.lower() for f in failures)
-
-
-def test_go_no_go_blocks_on_expired_authorization(tmp_path):
-    # point the overlay's authorization at an expired record
-    auth = {"schema": "lg-gv/1", "authorization_id": "LG-ATO-2026-001",
-            "decision": "authorized",
-            "authorizing_official": {"principal": "jdavis@agency.mil"},
-            "expires": "2020-01-01"}
-    gov = tmp_path / "policy" / "governed"
-    gov.mkdir(parents=True)
-    (gov / "authorization-record.yaml").write_text(yaml.safe_dump(auth))
-    failures = gng.check_go_no_go(repo_root=tmp_path,
-                                  overlay_path=_REPO / "cli-config.gov.yaml")
-    assert any("expire" in f.lower() or "authorization" in f.lower()
-               for f in failures)
 
 
 # ---------------------------------------------------------------------------

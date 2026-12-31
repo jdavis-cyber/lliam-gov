@@ -6,7 +6,7 @@ control-effectiveness result (LG-MO-08) and the runtime-monitor alerts
 (LG-MO-01..06) and decides whether the current posture still holds. On a REAL
 posture-break — a control-effectiveness failure or a critical alert — it
 auto-suspends autonomy via the kill-switch (LG-IR-01) and flags that
-re-authorization is required (LG-GV-06/08). On steady state it is a **complete
+re-authorization is required (LG-GV-08). On steady state it is a **complete
 no-op**: it never suspends on low/medium alert noise (the FINAL-gate
 requirement — cATO auto-suspends only on real injected drift, no false
 auto-suspensions).

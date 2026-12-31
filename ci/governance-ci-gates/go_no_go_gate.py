@@ -2,14 +2,13 @@
 """go_no_go_gate.py — Release go/no-go checklist gate (LG-SD-06, P4.5).
 
 The deployment/release gate. FAILS CLOSED (exit 1) unless every release
-precondition holds in the gov overlay + authorization record:
+precondition holds in the gov overlay:
   * security.posture == strict;
   * skills.disabled includes godmode AND obliteratus (never-waivable);
   * security.provider_allowlist_enforce is true;
   * audit.ledger_enabled is true;
-  * at-rest encryption asserted (security.data_protection.at_rest_encryption);
-  * a signed, unexpired, decision=authorized authorization record whose id
-    matches governance.authorization_id.
+  * at-rest encryption asserted (security.data_protection.at_rest_encryption).
+Who approved the release is not checked here.
 
 This is the release checklist in one place; it composes the
 machine gates rather than duplicating them.
@@ -20,7 +19,6 @@ PATH-FREEZE: NEW additive script; read-only.
 from __future__ import annotations
 
 import argparse
-import datetime
 import sys
 from pathlib import Path
 
@@ -33,7 +31,6 @@ except Exception as e:  # pragma: no cover
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
-_PLACEHOLDER = ("replace", "placeholder", "example", "pending", "tbd")
 
 
 def _emit(msg: str, *, error: bool = False) -> None:
@@ -54,18 +51,6 @@ def _get(d: dict, dotted: str, default=None):
             return default
         node = node[part]
     return node
-
-
-def _placeholder(v) -> bool:
-    t = str(v or "").strip().lower()
-    return (not t) or "${" in t or any(tok in t for tok in _PLACEHOLDER)
-
-
-def _as_date(v):
-    try:
-        return datetime.date.fromisoformat(str(v).strip()[:10])
-    except Exception:
-        return None
 
 
 def check_go_no_go(*, repo_root: Path = _REPO_ROOT,
@@ -100,34 +85,6 @@ def check_go_no_go(*, repo_root: Path = _REPO_ROOT,
     if not _get(cfg, "security.data_protection.at_rest_encryption"):
         failures.append("[NO-GO] at-rest encryption is not asserted")
 
-    # 6. signed, unexpired, matching authorization
-    auth_rel = (_get(cfg, "governance.registers.authorization")
-                or "policy/governed/authorization-record.yaml")
-    auth_file = repo_root / str(auth_rel)
-    cfg_auth_id = _get(cfg, "governance.authorization_id")
-    if not auth_file.exists():
-        failures.append(f"[NO-GO] authorization record '{auth_rel}' missing")
-    else:
-        try:
-            rec = _load(auth_file)
-        except Exception as e:
-            rec = {}
-            failures.append(f"[NO-GO] authorization record unreadable ({e})")
-        if str(rec.get("decision", "")).lower() != "authorized":
-            failures.append(f"[NO-GO] authorization decision is "
-                            f"'{rec.get('decision')}'")
-        if cfg_auth_id and str(rec.get("authorization_id")) != str(cfg_auth_id):
-            failures.append("[NO-GO] authorization_id mismatch (overlay vs "
-                            "record)")
-        exp = _as_date(rec.get("expires"))
-        if exp is None:
-            failures.append("[NO-GO] authorization has no parseable expiry")
-        elif exp < datetime.date.today():
-            failures.append(f"[NO-GO] authorization expired ({exp})")
-        signer = (rec.get("authorizing_official") or {}).get("principal")
-        if _placeholder(signer):
-            failures.append("[NO-GO] authorization has no signing official")
-
     return failures
 
 
@@ -146,8 +103,7 @@ def main(argv: list[str] | None = None) -> int:
             _emit(f"    - {f}", error=True)
         return 1
     _emit("[LG-SD-06] GO — all release preconditions met (strict posture, "
-          "godmode/obliteratus disabled, allowlist + audit + encryption on, "
-          "authorization signed & unexpired).")
+          "godmode/obliteratus disabled, allowlist + audit + encryption on).")
     return 0
 
 

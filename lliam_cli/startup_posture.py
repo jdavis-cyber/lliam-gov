@@ -15,7 +15,7 @@ behaviour, so every entrypoint runs the same gate set in the same order:
 2. control-plane auth (LG-IA-11/06/08)
 3. provider allowlist (LG-MP-01/02)
 4. model integrity (LG-MP-05/06)
-5. governance artifacts (LG-GV-01/06/10)
+5. governance artifacts (LG-GV-01/03/10)
 6. audit-chain verify (LG-AU-08)
 
 Each gate is handed the MERGED config (falling back to the raw home config on a
@@ -141,7 +141,7 @@ def enforce_startup_posture(
     except Exception as _mi_exc:
         logger.debug("Model-integrity check failed (non-fatal): %s", _mi_exc)
 
-    # LG-GV-01/06/10 (additive @ P4.1): fail-closed governance-artifacts gate.
+    # LG-GV-01/03/10 (additive @ P4.1): fail-closed governance-artifacts gate.
     # Refuses to serve work under strict posture when the top-management layer
     # is absent or stale. Complete no-op on the low-side posture.
     try:

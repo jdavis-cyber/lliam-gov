@@ -442,7 +442,7 @@ monitoring:
     # otlp_timeout_seconds: 5
   runaway_threshold: 8               # [additive @ P5.1] LG-MO-01 consecutive-identical-dispatch alert threshold
   egress_volume_threshold: 50        # [additive @ P5.1] LG-MO-02 per-session egress-count spike threshold
-  notify: [jdavis@agency.mil]        # [additive @ P5.1] LG-MO-06 near-real-time notify list (role_bindings.isso)
+  notify: [jdavis@agency.mil]        # [additive @ P5.1] LG-MO-06 near-real-time notify list
   notify_severity: warning           # [additive @ P5.1] LG-MO-06 min alert severity that pages named staff
   notify_transport:                  # [additive @ JER-76] LG-MO-06 delivery for `notify`. Every notification is appended to $HERMES_HOME/logs/notifications.jsonl (0600) with each delivery outcome; failed/queued ones are redelivered by the scheduled assurance job
     # record_path: ""                # [additive] default $HERMES_HOME/logs/notifications.jsonl
@@ -503,7 +503,7 @@ cato:
   enabled: true                      # [additive @ P5.4] LG-GV-07 continuous authorization ON
   autonomy_level: L3                 # [additive @ P5.4] LG-TP-05 authorized level (conditional autonomy + HITL on high-impact)
   auto_suspend_on_break: true        # [additive @ P5.4] LG-GV-07 posture-break -> kill-switch
-  reauthorization_required_after_suspend: true   # [additive] LG-GV-06/08 re-auth gate
+  reauthorization_required_after_suspend: true   # [additive] LG-GV-08 re-auth gate
   management_review_cadence_days: 90 # [additive @ P5.4] LG-GV-08 review cadence
 
 
@@ -535,30 +535,18 @@ delegation:
   max_spawn_depth: 3                 # [additive @ P1.4] LG-IA-10: bound the operator→Lliam→sub-agent delegation chain. delegate_task refuses beyond it; under strict this value caps any home-config value, and depth carries into spawned processes (LLIAM_DELEGATE_DEPTH) so an agent started beyond it refuses to run
 
 # =============================================================================
-# [ACTIVE @ P1.6]  ROLES / RACI / SEPARATION-OF-DUTIES  (LG-GV-04/05)
+# [ACTIVE @ P4.1]  GOVERNANCE  (LG-GV-01/03/10)
 # -----------------------------------------------------------------------------
-# governance.role_bindings maps the named roles in policy/governed/roles.yaml to
-# authenticated dashboard_auth principals. The SoD gate (ci/governance-ci-gates/
-# sod_check.py) enforces the separation_of_duties rules in roles.yaml against
-# these bindings and fails closed on any conflict. The acting ENGINEER is the
-# Lliam-GOV NPE agent (its LG-IA-02 instance identity), distinct from the human
-# APPROVER, so Approver ≠ Engineer holds by construction.
-# security.require_authenticated_approver makes an anonymous/non-interactive
-# high-risk approval fail closed (LG-GV-05, couples to deny_on_no_approver).
+# Company roles and release approvals are not kept here. The person running the
+# agent approves its actions: security.require_authenticated_approver makes an
+# anonymous/non-interactive high-risk approval fail closed (LG-GV-05, couples to
+# deny_on_no_approver).
 # =============================================================================
 governance:
-  role_bindings:
-    caio: jdavis@agency.mil                 # [additive @ P1.6] LG-GV-05
-    isso: jdavis@agency.mil                 #   ISSO co-held by the operator in eval (tracked)
-    ai_risk_owner: jdavis@agency.mil
-    approver: jdavis@agency.mil             #   human HITL approver (dashboard_auth principal)
-    engineer: "npe:lliam-gov"               #   the acting party is the NPE agent — Approver ≠ Engineer ✓
-    auditor: auditor@independent.mil        #   independent of approver/engineer/risk (SoD)
-    killswitch_owner: jdavis@agency.mil
   # ---------------------------------------------------------------------------
   # [ACTIVE @ P4.1]  TOP-MANAGEMENT POLICY IDENTITY + REGISTER BINDINGS
   #   Controls: LG-GV-01 (policy of record), LG-GV-03 (regulatory register),
-  #             LG-GV-06 (go/no-go authorization), LG-GV-10 (CAIO waivers)
+  #             LG-GV-10 (CAIO waivers)
   #   Consumed by: lliam_cli/security_audit_startup.py
   #                enforce_governance_artifacts_at_startup (fail-closed under
   #                strict; complete no-op low-side).
@@ -566,15 +554,13 @@ governance:
   # ---------------------------------------------------------------------------
   policy_id: LG-POL-001                    # [additive @ P4.1] LG-GV-01 policy of record
   policy_version: "1.0"                    # [additive @ P4.1] version of the AI policy of record
-  policy_approved_by: jdavis@agency.mil    # [additive @ P4.1] CAIO (role_bindings.caio)
   policy_review_date: 2027-07-16           # [additive @ P4.1] past-due -> fail-closed (strict)
   # policy_path / registers.regulatory are optional: the AI policy and the
   # regulatory register are held in the operator's own management-system
   # library, not in this repository. Set either path to have strict
   # startup also check that file.
-  authorization_id: LG-ATO-2026-001        # [additive @ P4.1] LG-GV-06 go/no-go of record
   registers:                               # [additive @ P4.1] register bindings of record
-    authorization: policy/governed/authorization-record.yaml # LG-GV-06
+    authorization: policy/governed/authorization-record.yaml # pinned baseline for the emergency restore
     waiver: policy/governed/waiver-register.yaml             # LG-GV-10
 # NOTE: LG-IA-01 managed-account inventory (security.accounts) and the
 # LG-IA-05 no-default-credential switch (security.no_default_credentials) live

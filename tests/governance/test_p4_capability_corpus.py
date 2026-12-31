@@ -1,8 +1,7 @@
 """P4 capability-preservation corpus: governance artifacts load, work goes on.
 
 Phase 4 binds the runtime to its governance layer: the P4.1 startup gate needs
-the AI policy identity, a signed and current authorization, the waiver and
-regulatory registers; the P4.2 tiering matrix is the policy the PDP enforces;
+the AI policy identity and the waiver register; the P4.2 tiering matrix is the policy the PDP enforces;
 the P4.5 go/no-go gate and red-team defenses guard release and runtime.
 Under the SHIPPED overlay and the real repo artifacts this corpus checks the
 Phase 4 acceptance boundary:
