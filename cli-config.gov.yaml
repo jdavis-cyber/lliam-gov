@@ -503,7 +503,7 @@ cato:
   enabled: true                      # [additive @ P5.4] LG-GV-07 continuous authorization ON
   autonomy_level: L3                 # [additive @ P5.4] LG-TP-05 authorized level (conditional autonomy + HITL on high-impact)
   auto_suspend_on_break: true        # [additive @ P5.4] LG-GV-07 posture-break -> kill-switch
-  reauthorization_required_after_suspend: true   # [additive] LG-GV-06/08 re-auth gate
+  reauthorization_required_after_suspend: true   # [additive] LG-GV-08 re-auth gate
   management_review_cadence_days: 90 # [additive @ P5.4] LG-GV-08 review cadence
 
 

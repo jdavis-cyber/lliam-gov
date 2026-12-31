@@ -1031,12 +1031,12 @@ def _effective_is_strict(config: Optional[dict]) -> bool:
 
 
 # ---------------------------------------------------------------------------
-# LG-GV-01/03/06/10 (additive @ P4.1): top-management governance artifacts.
+# LG-GV-01/03/10 (additive @ P4.1): top-management governance artifacts.
 # ---------------------------------------------------------------------------
 
 class GovernanceArtifactError(RuntimeError):
     """Raised when a mandatory top-management governance artifact is absent,
-    placeholder-valued, or expired under strict posture (LG-GV-01/06/10)."""
+    placeholder-valued, or expired under strict posture (LG-GV-01/03/10)."""
 
 
 _GOVERNANCE_ARTIFACTS_CHECKED = False
