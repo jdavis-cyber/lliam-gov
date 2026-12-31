@@ -189,7 +189,8 @@ model:
 # -----------------------------------------------------------------------------
 # Working directory behavior:
 #   - CLI (`lliam-gov` command): Uses "." (current directory where you run lliam-gov)
-#   - Cron: Uses the job's own workdir if it has one, otherwise the directory the scheduler runs in
+#   - Cron agent jobs: Use the job's own workdir if it has one, otherwise the directory the scheduler runs in
+#   - Cron script-only jobs: Always run in the script's own folder
 terminal:
   backend: "local"
   cwd: "."  # For local backend: "." = current directory. Ignored for remote backends unless a backend documents otherwise.

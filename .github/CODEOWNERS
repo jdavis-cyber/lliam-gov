@@ -16,10 +16,9 @@
 *                                           @jdavis-cyber
 
 # --- Released: words and pictures only --------------------------------------
+# The website's pages are not released, because they can contain code.
 /assets/
 /docs/
-/website/docs/
-/website/i18n/
 
 # --- Always Jerome's. Keep this section last, so a later release above cannot
 # --- take these out ----------------------------------------------------------
@@ -65,7 +64,3 @@
 /skills/                                    @jdavis-cyber
 /optional-skills/                           @jdavis-cyber
 AGENTS.md                                   @jdavis-cyber
-
-# Pages that can run code, and data files, inside the released folders
-*.mdx                                       @jdavis-cyber
-*.json                                      @jdavis-cyber

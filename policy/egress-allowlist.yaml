@@ -93,8 +93,9 @@ always_blocked:
 # The deny-by-default allowlist. Host matching follows website_policy semantics
 # (exact host, parent domain, or "*." wildcard). `surfaces` scopes each entry to
 # the tool families it applies to: provider | web | browser | mcp | messaging.
-# `squid_dstdomain` is the same host written as a squid ACL entry, for an
-# operator who builds an egress proxy from this list. No code reads it.
+# `squid_dstdomain` is the host's nearest squid ACL form, for an operator who
+# builds an egress proxy from this list. No code reads it. The match isn't
+# identical: squid's ".nist.gov" also covers the bare "nist.gov".
 approved_destinations:
 
   # --- Inference providers (US / FedRAMP / authorized) ----------------------

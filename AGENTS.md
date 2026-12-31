@@ -234,7 +234,7 @@ lliam-gov-agent/
 ├── toolsets.py           # Toolset definitions, _LLIAM_CORE_TOOLS list
 ├── cli.py                # LliamCLI class — interactive CLI orchestrator (~11k LOC)
 ├── lliam_state.py       # SessionDB — SQLite session store (FTS5 search)
-├── lliam_constants.py   # get_hermes_home(), display_hermes_home() — profile-aware paths
+├── lliam_constants.py   # get_lliam_home(), display_lliam_home() — profile-aware paths
 ├── lliam_logging.py     # setup_logging() — agent.log / errors.log / gui.log (profile-aware)
 ├── batch_runner.py       # Parallel batch processing
 ├── agent/                # Agent internals (provider adapters, memory, caching, compression, etc.)
@@ -264,7 +264,7 @@ lliam-gov-agent/
 
 **User config:** `~/.lliam/config.yaml` (settings), `~/.lliam/.env` (API keys only).
 **Logs:** `~/.lliam/logs/` — `agent.log` (INFO+), `errors.log` (WARNING+),
-`gui.log` for the dashboard and TUI backend. Profile-aware via `get_hermes_home()`.
+`gui.log` for the dashboard and TUI backend. Profile-aware via `get_lliam_home()`.
 Browse with `lliam-gov logs [--follow] [--level ...] [--session ...]`.
 
 ## TypeScript Style
@@ -525,15 +525,15 @@ registry.register(
 )
 ```
 
-**2. Add to `toolsets.py`** — either `_LLIAM_CORE_TOOLS` (all platforms) or a new toolset. **This step is required:** auto-discovery imports the tool and registers its schema, but the tool is only *exposed to an agent* if its name appears in a toolset. `_LLIAM_CORE_TOOLS` is not dead code — it's the default bundle every platform's base toolset inherits from.
+**2. Add to `toolsets.py`** — either `_LLIAM_CORE_TOOLS` (the CLI, TUI, desktop and scheduled jobs) or a new toolset. **This step is required:** auto-discovery imports the tool and registers its schema, but the tool is only *exposed to an agent* if its name appears in a toolset. `_LLIAM_CORE_TOOLS` is not dead code — it's the default bundle that `hermes-cli` and `hermes-cron` inherit from. For editors, add the tool to `hermes-acp` too.
 
 Auto-discovery: any `tools/*.py` file with a top-level `registry.register()` call is imported automatically — no manual import list to maintain. Wiring into a toolset is still a deliberate, manual step.
 
 The registry handles schema collection, dispatch, availability checking, and error wrapping. All handlers MUST return a JSON string.
 
-**Path references in tool schemas**: If the schema description mentions file paths (e.g. default output directories), use `display_hermes_home()` to make them profile-aware. The schema is generated at import time, which is after `_apply_profile_override()` sets `HERMES_HOME`.
+**Path references in tool schemas**: If the schema description mentions file paths (e.g. default output directories), use `display_lliam_home()` to make them profile-aware. The schema is generated at import time, which is after `_apply_profile_override()` sets `HERMES_HOME`.
 
-**State files**: If a tool stores persistent state (caches, logs, checkpoints), use `get_hermes_home()` for the base directory — never `Path.home() / ".lliam"`. This ensures each profile gets its own state.
+**State files**: If a tool stores persistent state (caches, logs, checkpoints), use `get_lliam_home()` for the base directory — never `Path.home() / ".lliam"`. This ensures each profile gets its own state.
 
 **Agent-level tools** (todo, memory): intercepted by `run_agent.py` before `handle_function_call()`. See `tools/todo_tool.py` for the pattern.
 
@@ -616,10 +616,12 @@ versa), you're on the wrong loader. Check `DEFAULT_CONFIG` coverage.
 
 ### Working directory:
 - **CLI** — uses the process's current directory (`os.getcwd()`).
-- **Cron** — uses the job's own `workdir` if it has one, otherwise the directory the scheduler runs in.
-  **`MESSAGING_CWD` has been removed** — the config loader prints a deprecation warning if it's set in
-  `.env`. Same for `TERMINAL_CWD` in `.env`; the canonical setting is
-  `terminal.cwd` in `config.yaml`.
+- **Cron, agent jobs** — with the local backend, uses the job's own `workdir` if it has one, otherwise
+  the directory the scheduler runs in. Cron doesn't read `terminal.cwd`.
+- **Cron, script-only jobs** (`no_agent`) — always run in the script's own folder.
+- **Old settings** — `MESSAGING_CWD` has been removed, and the config loader prints a deprecation warning
+  if it's set in `.env`. The same warning covers `TERMINAL_CWD` in `.env`. Use `terminal.cwd` in
+  `config.yaml` instead.
 
 ---
 
@@ -747,7 +749,7 @@ holographic, openviking, retaindb**.
 Each provider implements the `MemoryProvider` ABC (see `agent/memory_provider.py`)
 and is orchestrated by `agent/memory_manager.py`. Lifecycle hooks include
 `sync_turn(turn_messages)`, `prefetch(query)`, `shutdown()`, and optional
-`post_setup(hermes_home, config)` for setup-wizard integration.
+`post_setup(lliam_home, config)` for setup-wizard integration.
 
 **CLI commands via `plugins/memory/<name>/cli.py`:** if a memory plugin
 defines `register_cli(subparser)`, `discover_plugin_cli_commands()` finds
@@ -1124,39 +1126,39 @@ Lliam-GOV supports **profiles** — multiple fully isolated instances, each with
 `HERMES_HOME` directory (config, API keys, memory, sessions, skills, etc.).
 
 The core mechanism: `_apply_profile_override()` in `lliam_cli/main.py` sets
-`HERMES_HOME` before any module imports. All `get_hermes_home()` references
+`HERMES_HOME` before any module imports. All `get_lliam_home()` references
 automatically scope to the active profile.
 
 ### Rules for profile-safe code
 
-1. **Use `get_hermes_home()` for all HERMES_HOME paths.** Import from `lliam_constants`.
+1. **Use `get_lliam_home()` for all HERMES_HOME paths.** Import from `lliam_constants`.
    NEVER hardcode `~/.lliam` or `Path.home() / ".lliam"` in code that reads/writes state.
    ```python
    # GOOD
-   from lliam_constants import get_hermes_home
-   config_path = get_hermes_home() / "config.yaml"
+   from lliam_constants import get_lliam_home
+   config_path = get_lliam_home() / "config.yaml"
 
    # BAD — breaks profiles
    config_path = Path.home() / ".lliam" / "config.yaml"
    ```
 
-2. **Use `display_hermes_home()` for user-facing messages.** Import from `lliam_constants`.
+2. **Use `display_lliam_home()` for user-facing messages.** Import from `lliam_constants`.
    This returns `~/.lliam` for default or `~/.lliam/profiles/<name>` for profiles.
    ```python
    # GOOD
-   from lliam_constants import display_hermes_home
-   print(f"Config saved to {display_hermes_home()}/config.yaml")
+   from lliam_constants import display_lliam_home
+   print(f"Config saved to {display_lliam_home()}/config.yaml")
 
    # BAD — shows wrong path for profiles
    print("Config saved to ~/.lliam/config.yaml")
    ```
 
-3. **Module-level constants are fine** — they cache `get_hermes_home()` at import time,
-   which is AFTER `_apply_profile_override()` sets the env var. Just use `get_hermes_home()`,
+3. **Module-level constants are fine** — they cache `get_lliam_home()` at import time,
+   which is AFTER `_apply_profile_override()` sets the env var. Just use `get_lliam_home()`,
    not `Path.home() / ".lliam"`.
 
 4. **Tests that mock `Path.home()` must also set `HERMES_HOME`** — since code now uses
-   `get_hermes_home()` (reads env var), not `Path.home() / ".lliam"`:
+   `get_lliam_home()` (reads env var), not `Path.home() / ".lliam"`:
    ```python
    with patch.object(Path, "home", return_value=tmp_path), \
         patch.dict(os.environ, {"HERMES_HOME": str(tmp_path / ".lliam")}):
@@ -1164,14 +1166,14 @@ automatically scope to the active profile.
    ```
 
 5. **Profile operations are HOME-anchored, not HERMES_HOME-anchored** — `_get_profiles_root()`
-   returns `Path.home() / ".lliam" / "profiles"`, NOT `get_hermes_home() / "profiles"`.
+   returns `Path.home() / ".lliam" / "profiles"`, NOT `get_lliam_home() / "profiles"`.
    This is intentional — it lets `lliam-gov -p coder profile list` see all profiles regardless
    of which one is active.
 
 ## Known Pitfalls
 
 ### DO NOT hardcode `~/.lliam` paths
-Use `get_hermes_home()` from `lliam_constants` for code paths. Use `display_hermes_home()`
+Use `get_lliam_home()` from `lliam_constants` for code paths. Use `display_lliam_home()`
 for user-facing print/log messages. Hardcoding `~/.lliam` breaks profiles — each profile
 has its own `HERMES_HOME` directory. This was the source of 5 bugs fixed in PR #3575.
 
@@ -1205,10 +1207,10 @@ unused module into a live code path, E2E test the real resolution chain
 with actual imports (not mocks) against a temp `HERMES_HOME`.
 
 ### Tests must not write to `~/.lliam/`
-The `_isolate_hermes_home` autouse fixture in `tests/conftest.py` redirects `HERMES_HOME` to a temp dir. Never hardcode `~/.lliam/` paths in tests.
+The `_isolate_lliam_home` autouse fixture in `tests/conftest.py` redirects `HERMES_HOME` to a temp dir. Never hardcode `~/.lliam/` paths in tests.
 
 **Profile tests**: When testing profile features, also mock `Path.home()` so that
-`_get_profiles_root()` and `_get_default_hermes_home()` resolve within the temp dir.
+`_get_profiles_root()` and `_get_default_lliam_home()` resolve within the temp dir.
 Use the pattern from `tests/lliam_cli/test_profiles.py`:
 ```python
 @pytest.fixture

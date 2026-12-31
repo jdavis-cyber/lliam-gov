@@ -62,9 +62,11 @@ def test_provider_egress_entries_are_exact_hosts():
 
 
 def test_squid_dstdomain_matches_host():
-    """The proxy form of each approved host must name that same host, so an
-    operator who builds a filter from it allows nothing extra."""
-    for entry in _egress_entries():
+    """The proxy form of each approved entry must come from that entry's own
+    host, so a filter built from it can't name a different one."""
+    entries = _load("policy/egress-allowlist.yaml")["approved_destinations"]
+    assert all(isinstance(e, dict) for e in entries), "an entry isn't a mapping"
+    for entry in entries:
         host = str(entry["host"])
         expected = host[1:] if host.startswith("*.") else host
         assert entry.get("squid_dstdomain") == expected, host
