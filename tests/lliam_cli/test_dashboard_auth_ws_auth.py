@@ -482,9 +482,32 @@ class TestWsHostOriginGuardOrigins:
         ws = self._ws(origin="app://hermes", host="127.0.0.1:8080")
         assert web_server._ws_host_origin_is_allowed(ws) is True
 
-    def test_loopback_matching_http_origin_allowed(self, loopback_app):
-        # The dev renderer (vite) loads over http://127.0.0.1:<port>.
+    @pytest.mark.parametrize("origin", ["http://127.0.0.1:8080", "http://localhost:8080"])
+    def test_loopback_own_origin_allowed(self, loopback_app, origin):
+        ws = self._ws(origin=origin, host="127.0.0.1:8080")
+        assert web_server._ws_host_origin_is_allowed(ws) is True
+
+    @pytest.mark.parametrize("origin", [
+        "http://127.0.0.1:5174", "http://localhost:3000", "http://127.0.0.1",
+        "http://127.0.0.1:bad",
+    ])
+    def test_loopback_other_local_port_rejected(self, loopback_app, monkeypatch, origin):
+        """CVE-2026-140425: another local web server is not the dashboard."""
+        monkeypatch.delenv("LLIAM_DESKTOP_DEV_SERVER", raising=False)
+        ws = self._ws(origin=origin, host="127.0.0.1:8080")
+        assert web_server._ws_host_origin_is_allowed(ws) is False
+
+    def test_desktop_dev_server_origin_allowed_when_configured(self, loopback_app, monkeypatch):
+        """`npm run dev` loads the renderer from the address Electron was given."""
+        monkeypatch.setenv("LLIAM_DESKTOP_DEV_SERVER", "http://127.0.0.1:5174/")
         ws = self._ws(origin="http://127.0.0.1:5174", host="127.0.0.1:8080")
+        assert web_server._ws_host_origin_is_allowed(ws) is True
+        ws = self._ws(origin="http://127.0.0.1:5175", host="127.0.0.1:8080")
+        assert web_server._ws_host_origin_is_allowed(ws) is False
+
+    def test_tunnelled_dashboard_keeps_its_own_origin(self, loopback_app):
+        """`ssh -L 9999:127.0.0.1:8080`: the browser sees port 9999 in both headers."""
+        ws = self._ws(origin="http://localhost:9999", host="localhost:9999")
         assert web_server._ws_host_origin_is_allowed(ws) is True
 
     def test_loopback_cross_site_http_origin_rejected(self, loopback_app):
@@ -537,6 +560,10 @@ class TestWsHostOriginGuardOrigins:
         # gated bind: a cross-site http origin whose netloc doesn't match the
         # bound host is rejected. Real browser DNS-rebinding defence unchanged.
         ws = self._ws(origin="https://evil.test", host="fly-app.fly.dev")
+        assert web_server._ws_host_origin_is_allowed(ws) is False
+
+    def test_gated_same_host_other_port_rejected(self, gated_app):
+        ws = self._ws(origin="https://fly-app.fly.dev:8443", host="fly-app.fly.dev")
         assert web_server._ws_host_origin_is_allowed(ws) is False
 
     def test_gated_same_host_https_origin_allowed(self, gated_app):

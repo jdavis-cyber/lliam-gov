@@ -79,7 +79,6 @@ try:
         FastAPI, File, Form, HTTPException, Request, UploadFile,
         WebSocket, WebSocketDisconnect,
     )
-    from fastapi.middleware.cors import CORSMiddleware
     from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
     from fastapi.staticfiles import StaticFiles
     from pydantic import BaseModel
@@ -94,7 +93,6 @@ except ImportError:
             FastAPI, File, Form, HTTPException, Request, UploadFile,
             WebSocket, WebSocketDisconnect,
         )
-        from fastapi.middleware.cors import CORSMiddleware
         from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
         from fastapi.staticfiles import StaticFiles
         from pydantic import BaseModel
@@ -242,16 +240,9 @@ _reveal_timestamps: List[float] = []
 _REVEAL_MAX_PER_WINDOW = 5
 _REVEAL_WINDOW_SECONDS = 30
 
-# CORS: restrict to localhost origins only.  The web UI is intended to run
-# locally; binding to 0.0.0.0 with allow_origins=["*"] would let any website
-# read/modify config and secrets.
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$",
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+# No CORS middleware: the dashboard serves its own UI, so nothing else needs to
+# read it. index.html carries the session token, and allowing other localhost
+# ports let any local web page take it (CVE-2026-140425).
 
 # ---------------------------------------------------------------------------
 # Endpoints that do NOT require the session token.  Everything else under
@@ -9761,6 +9752,15 @@ def _ws_client_is_allowed(ws: "WebSocket") -> bool:
     return client_host in _LOOPBACK_HOSTS
 
 
+def _port_of(url: str) -> Optional[int]:
+    """Explicit or default port of an http(s) URL; None when it is malformed."""
+    parsed = urllib.parse.urlparse(url)
+    try:
+        return parsed.port or (443 if parsed.scheme == "https" else 80)
+    except ValueError:
+        return None
+
+
 def _ws_host_origin_reason(ws: "WebSocket") -> Optional[str]:
     """Return a Host/Origin rejection reason, or None when allowed.
 
@@ -9790,7 +9790,21 @@ def _ws_host_origin_reason(ws: "WebSocket") -> Optional[str]:
     if not parsed.netloc:
         return f"origin_mismatch origin={origin} bound={bound_host}"
 
+    if origin == os.environ.get("LLIAM_DESKTOP_DEV_SERVER", "").rstrip("/"):
+        # `npm run dev` in apps/desktop: Electron names its own renderer.
+        return None
+
     if not _is_accepted_host(parsed.netloc, bound_host):
+        return f"origin_mismatch origin={origin} bound={bound_host}"
+
+    # Another port on this host is a different application (CVE-2026-140425).
+    # Compare with the Host header, not the bound port, so an SSH tunnel on a
+    # different local port still works. A wildcard bind may sit behind a proxy
+    # that rewrites Host, and always requires sign-in.
+    if bound_host not in {"0.0.0.0", "::"} and (
+        _port_of(origin) is None
+        or _port_of(origin) != _port_of(f"{parsed.scheme}://{host_header}")
+    ):
         return f"origin_mismatch origin={origin} bound={bound_host}"
     return None
 
