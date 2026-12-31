@@ -1,39 +1,9 @@
 ai_bom_version: lg-aibom/1
 application: lliam-gov
 manifest_signer: lliam-gov-signer
-providers:
-- id: lmstudio
-  class: local
-  residency: local
-  cui_eligible: true
-- id: ollama
-  class: local
-  residency: local
-  cui_eligible: true
-- id: vllm
-  class: local
-  residency: local
-  cui_eligible: true
-- id: bedrock
-  class: gov-cloud
-  residency: us
-  cui_eligible: true
-models:
-- id: lmstudio/llama-3.1-8b-instruct
-  provider: lmstudio
-  serialization: safetensors
-  cui_eligible: true
-- id: bedrock/anthropic.claude-3-5-sonnet
-  provider: bedrock
-  serialization: n/a (managed provider endpoint)
-  cui_eligible: true
-mcp_servers:
-- name: gov-filesystem
-  transport: stdio
-  sdl_record: SDL-MCP-0001
-- name: gov-ticketing
-  transport: streamable_http
-  sdl_record: SDL-MCP-0002
+providers: []
+models: []
+mcp_servers: []
 skills:
 - name: pdf
   source: builtin
@@ -62,13 +32,9 @@ skills:
 attestations:
   manifest_signature: 'UNPROVISIONED: model_manifest.yaml signature is a template
     value; re-sign with the provisioned key'
-  model_primary: lmstudio/llama-3.1-8b-instruct
-  model_fallback: bedrock/anthropic.claude-3-5-sonnet
-relationships:
-- model: lmstudio/llama-3.1-8b-instruct
-  provider: lmstudio
-- model: bedrock/anthropic.claude-3-5-sonnet
-  provider: bedrock
+  model_primary: null
+  model_fallback: null
+relationships: []
 policies:
   provider_allowlist: policy/provider-allowlist.yaml
   model_cards: policy/governed/model-cards.yaml

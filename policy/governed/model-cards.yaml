@@ -18,20 +18,5 @@ metadata:
     last_validated: "2026-07-16"
     next_due: "2026-10-14"
 
-models:
-  - id: "lmstudio/llama-3.1-8b-instruct"
-    provider: lmstudio
-    architecture: "llama-3.1 (8B, decoder-only transformer)"
-    serialization: safetensors        # LG-MP-07 safe format
-    context_window: 128000
-    acceptable_contexts: ["coding", "analysis", "cui"]
-    limits: "Local enclave inference; no external egress. Not for autonomous high-impact actions without HITL."
-    cui_eligible: true
-  - id: "bedrock/anthropic.claude-3-5-sonnet"
-    provider: bedrock
-    architecture: "claude-3.5-sonnet"
-    serialization: "n/a (managed provider endpoint)"
-    context_window: 200000
-    acceptable_contexts: ["coding", "analysis", "cui"]
-    limits: "AWS GovCloud endpoint only; no-train contractual terms required (see provider-allowlist)."
-    cui_eligible: true
+# None yet: a model gets a card once its provider is on policy/provider-allowlist.yaml.
+models: []

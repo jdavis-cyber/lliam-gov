@@ -69,11 +69,7 @@ security:
   # [ACTIVE @ P1.4 — LG-IA]  MANAGED CREDENTIALS  (kept in THIS security block —
   # a second top-level `security:` key elsewhere would silently override it)
   no_default_credentials: true   # [additive @ P1.4] LG-IA-05: startup check refuses known default/placeholder credential values (fail-closed on strict)
-  accounts:                      # [additive @ P1.4] LG-IA-01: managed-account inventory of record; reconciled at startup vs the secrets-CLI enumeration (live reconcile = remediation pass)
-    - profile: default
-      provider: bedrock-govcloud
-      owner: jdavis
-      status: authorized
+  accounts: []                   # [additive @ P1.4] LG-IA-01: managed-account inventory of record; reconciled at startup vs the secrets-CLI enumeration (live reconcile = remediation pass)
 
   # [ACTIVE @ P1.5 — LG-IA]  OPERATOR + ENDPOINT AUTHENTICATION
   # Consumed by the NEW fail-closed enforce_control_plane_auth_at_startup gate
@@ -174,10 +170,10 @@ security:
   # enforce flag (capability-preserving on low-side).
   provider_allowlist_enforce: true       # [additive] LG-MP-01/02 fail-closed enforcement ON
   provider_allowlist_path: policy/provider-allowlist.yaml   # [additive] policy of record
-  allowed_providers: [lmstudio, ollama, vllm, bedrock]      # [additive] mirror of allowlist ids
+  allowed_providers: []                  # [additive] mirror of allowlist ids
   allowlist_paths: [primary, fallback, moa, auxiliary, delegation]   # [additive] LG-MP-02 all paths
   high_sensitivity_local_only: true      # [additive] LG-MP-04 clamp high-sensitivity CUI to local
-  local_provider_preference: [lmstudio, ollama, vllm]       # [additive] LG-MP-04 preference order
+  local_provider_preference: []          # [additive] LG-MP-04 preference order
   allowlist_review_cadence_days: 90      # [additive] LG-MP-08 provider posture re-validation cadence
 
   # [ACTIVE @ P3.2]  MODEL INTEGRITY + ATTESTATION  (LG-MP-05/06/07)

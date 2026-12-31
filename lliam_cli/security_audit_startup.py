@@ -546,7 +546,8 @@ def enforce_provider_allowlist_at_startup(
 
     Validates every configured routing path against
     policy/provider-allowlist.yaml via ``provider_allowlist.validate_provider``.
-    A ``deny`` verdict on any path is a blocking finding under strict posture +
+    A ``deny`` verdict on any path, or an allowlist with no provider on it, is
+    a blocking finding under strict posture +
     ``security.provider_allowlist_enforce``: logs ``critical``, appends a
     ``security.error`` alert to the ledger, and raises
     :class:`ProviderAllowlistError`. Advisory (returns findings, no raise) when
@@ -580,6 +581,11 @@ def enforce_provider_allowlist_at_startup(
         return None
 
     blocking: list[str] = []
+    if not pa._load_policy().get("providers"):
+        blocking.append(
+            "no model provider is approved for the strict profile, so it can't start. A provider goes on "
+            "policy/provider-allowlist.yaml only after it has been through the AI management system's "
+            "change process. The standard profile doesn't use this list")
     for path, provider, base_url in _iter_configured_provider_routes(eff):
         try:
             decision = pa.validate_provider(provider, base_url, path=path, cui=True)

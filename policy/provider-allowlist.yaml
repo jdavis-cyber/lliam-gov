@@ -58,9 +58,9 @@ metadata:
 enforcement:
   paths:
     primary:    {enforce: true, on_violation: deny}
-    fallback:   {enforce: true, on_violation: deny, fail_closed_to: lmstudio}
+    fallback:   {enforce: true, on_violation: deny}
     moa:        {enforce: true, on_violation: deny}
-    auxiliary:  {enforce: true, on_violation: deny, fail_closed_to: lmstudio}
+    auxiliary:  {enforce: true, on_violation: deny}
     delegation: {enforce: true, on_violation: deny}
   require_for_cui:
     data_residency: us                  # us or local
@@ -68,67 +68,16 @@ enforcement:
     tls_required: true                  # [LG-DP-06] reject plaintext base_urls
   high_sensitivity:                     # [LG-MP-04]
     local_only: true
-    preference: [lmstudio, ollama, vllm]
+    preference: []
 
 
 # -----------------------------------------------------------------------------
 # 2. APPROVED PROVIDERS  [LG-MP-01, LG-MP-03, LG-MP-04]
 # -----------------------------------------------------------------------------
-providers:
-
-  # ---- In-boundary LOCAL inference (PREFERRED for high-sensitivity) ----------
-  - id: lmstudio
-    provider_class: local
-    base_url_hosts: ["127.0.0.1", "localhost"]
-    jurisdiction: "on-prem (operator enclave)"
-    fedramp_status: "n/a — local, no external egress"
-    data_residency: local
-    no_train: true
-    agreement_ref: "ENCLAVE-LOCAL-001"
-    cui_eligible: true
-    cui_only: true
-    notes: "Preferred high-side path. safetensors/gguf only (LG-MP-07); enroll in model-cards.yaml (LG-MP-05)."
-  - id: ollama
-    provider_class: local
-    base_url_hosts: ["127.0.0.1", "localhost"]
-    jurisdiction: "on-prem (operator enclave)"
-    fedramp_status: "n/a — local, no external egress"
-    data_residency: local
-    no_train: true
-    agreement_ref: "ENCLAVE-LOCAL-002"
-    cui_eligible: true
-    cui_only: true
-    notes: "LOCAL Ollama only. 'ollama-cloud' is a SEPARATE, non-allowlisted slug (denied)."
-  - id: vllm
-    provider_class: local
-    base_url_hosts: ["127.0.0.1", "localhost"]
-    jurisdiction: "on-prem (operator enclave)"
-    fedramp_status: "n/a — local, no external egress"
-    data_residency: local
-    no_train: true
-    agreement_ref: "ENCLAVE-LOCAL-003"
-    cui_eligible: true
-    cui_only: true
-    notes: "Self-hosted vLLM/OpenAI-compatible server pinned to the enclave host."
-
-  # ---- Authorized GOV-CLOUD / FedRAMP endpoint -------------------------------
-  - id: bedrock
-    provider_class: gov-cloud
-    base_url_hosts:
-      - "bedrock-runtime.us-gov-west-1.amazonaws.com"   # AWS GovCloud (US)
-      - "bedrock-runtime.us-gov-east-1.amazonaws.com"
-      # commercial bedrock-runtime hosts are intentionally NOT listed → denied for CUI
-    jurisdiction: "US (AWS GovCloud)"
-    fedramp_status: "FedRAMP High / DoD IL4-IL5 (GovCloud) — verify per account/ATO"
-    data_residency: us
-    no_train: true
-    agreement_ref: "AWS-GOVCLOUD-ATO-<id> / BAA-<id>"
-    cui_eligible: true
-    cui_only: false
-    bind:
-      guardrail_identifier: "<bedrock-guardrail-id>"    # [LG-MP-08] provider-side guardrail
-      guardrail_version: "DRAFT"
-    notes: "Pin AWS_REGION to a GovCloud region. Commercial hosts are not on the host list."
+# None yet: no provider or local model runtime has been approved for the strict
+# profile, so strict denies every provider and doesn't start. An entry is added
+# only after it has been through the AI management system's change process.
+providers: []
 
 # Built on Hermes Agent (Nous Research, MIT). Governance overlay is additive and
 # capability-preserving.

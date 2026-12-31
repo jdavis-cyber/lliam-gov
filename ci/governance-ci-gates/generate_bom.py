@@ -203,8 +203,9 @@ def build_ai_bom(repo: Path) -> Dict[str, Any]:
         for s in (((skills_doc.get("security") or {}).get("skill_allowlist")) or [])
         if isinstance(s, dict)
     ]
-    if not providers or not models:
-        raise ValueError("AI-BOM provider/model inventories must not be empty")
+    # An empty list is a real state: nothing is approved. A missing one is a broken file.
+    if not isinstance(providers_doc.get("providers"), list) or not isinstance(cards_doc.get("models"), list):
+        raise ValueError("AI-BOM provider/model inventories must be lists")
     return {
         "ai_bom_version": "lg-aibom/1",
         "application": "lliam-gov",
