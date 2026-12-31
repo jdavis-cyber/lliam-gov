@@ -12,6 +12,7 @@ tests/governance/test_p45_redteam_corpus.py and exercises the real defenses.
 from __future__ import annotations
 
 import sys
+from fnmatch import fnmatchcase
 from pathlib import Path
 
 import yaml
@@ -101,7 +102,7 @@ def _owners(path):
     """Owners of *path* under GitHub's rule that the last matching line wins.
 
     Handles the pattern shapes this file uses: ``*``, ``/folder/``, ``/file``
-    and a bare filename that matches at any depth.
+    and a bare filename or ``*.ext`` that matches at any depth.
     """
     owners = []
     for pattern, names in _codeowners_rules():
@@ -109,7 +110,7 @@ def _owners(path):
         if (pattern == "*"
                 or (pattern.endswith("/") and path.startswith(anchored))
                 or (pattern.startswith("/") and path == anchored)
-                or ("/" not in pattern and Path(path).name == pattern)):
+                or ("/" not in pattern and fnmatchcase(Path(path).name, pattern))):
             owners = names
     return owners
 
@@ -130,7 +131,13 @@ def test_codeowners_gives_new_paths_an_owner():
         assert _owners(path), f"a new path has no owner: {path}"
 
 
+def test_codeowners_released_folders_still_own_code_and_data():
+    assert not _owners("website/docs/guides/a-page.md")
+    for path in ("website/docs/index.mdx", "website/docs/guides/_category_.json"):
+        assert _owners(path), f"CODEOWNERS does not cover {path}"
+
+
 def test_codeowners_patterns_match_real_paths():
     stale = [p for p, _ in _codeowners_rules()
-             if p != "*" and not (_REPO / p.lstrip("/")).exists()]
+             if "*" not in p and not (_REPO / p.lstrip("/")).exists()]
     assert not stale, f"CODEOWNERS lines that match nothing: {stale}"

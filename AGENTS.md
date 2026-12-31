@@ -231,7 +231,7 @@ entry points you'll actually edit.
 lliam-gov-agent/
 ├── run_agent.py          # AIAgent class — core conversation loop (~12k LOC)
 ├── model_tools.py        # Tool orchestration, discover_builtin_tools(), handle_function_call()
-├── toolsets.py           # Toolset definitions, _HERMES_CORE_TOOLS list
+├── toolsets.py           # Toolset definitions, _LLIAM_CORE_TOOLS list
 ├── cli.py                # LliamCLI class — interactive CLI orchestrator (~11k LOC)
 ├── lliam_state.py       # SessionDB — SQLite session store (FTS5 search)
 ├── lliam_constants.py   # get_hermes_home(), display_hermes_home() — profile-aware paths
@@ -525,7 +525,7 @@ registry.register(
 )
 ```
 
-**2. Add to `toolsets.py`** — either `_HERMES_CORE_TOOLS` (all platforms) or a new toolset. **This step is required:** auto-discovery imports the tool and registers its schema, but the tool is only *exposed to an agent* if its name appears in a toolset. `_HERMES_CORE_TOOLS` is not dead code — it's the default bundle every platform's base toolset inherits from.
+**2. Add to `toolsets.py`** — either `_LLIAM_CORE_TOOLS` (all platforms) or a new toolset. **This step is required:** auto-discovery imports the tool and registers its schema, but the tool is only *exposed to an agent* if its name appears in a toolset. `_LLIAM_CORE_TOOLS` is not dead code — it's the default bundle every platform's base toolset inherits from.
 
 Auto-discovery: any `tools/*.py` file with a top-level `registry.register()` call is imported automatically — no manual import list to maintain. Wiring into a toolset is still a deliberate, manual step.
 
@@ -616,7 +616,7 @@ versa), you're on the wrong loader. Check `DEFAULT_CONFIG` coverage.
 
 ### Working directory:
 - **CLI** — uses the process's current directory (`os.getcwd()`).
-- **Cron** — uses `terminal.cwd` from `config.yaml`, or the job's own `workdir`.
+- **Cron** — uses the job's own `workdir` if it has one, otherwise the directory the scheduler runs in.
   **`MESSAGING_CWD` has been removed** — the config loader prints a deprecation warning if it's set in
   `.env`. Same for `TERMINAL_CWD` in `.env`; the canonical setting is
   `terminal.cwd` in `config.yaml`.
@@ -941,7 +941,7 @@ contributor skill PRs.
 All toolsets are defined in `toolsets.py` as a single `TOOLSETS` dict.
 Each surface picks a base toolset (`hermes-cli` for the CLI, TUI and desktop,
 `hermes-cron` for scheduled jobs, `hermes-acp` for editors);
-`_HERMES_CORE_TOOLS` is the default bundle they inherit from.
+`_LLIAM_CORE_TOOLS` is the default bundle the first two inherit from; `hermes-acp` lists its own tools.
 
 Current toolset keys: `browser`, `clarify`, `code_execution`, `coding`,
 `computer_use`, `context_engine`, `cronjob`, `debugging`, `delegation`, `file`,

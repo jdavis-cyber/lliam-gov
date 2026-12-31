@@ -108,7 +108,7 @@ A well-built third-party-product plugin can clear automated review and still be 
 | **Git** | With the `git-lfs` extension installed |
 | **Python 3.11+** | uv will install it if missing |
 | **uv** | Fast Python package manager ([install](https://docs.astral.sh/uv/)) |
-| **Node.js 20+** | Optional — needed for browser tools (matches root `package.json` engines) |
+| **Node.js 22.12+** | Optional — needed for browser tools (matches root `package.json` engines) |
 
 ### Install with the standard installer
 
@@ -122,6 +122,7 @@ installer, and docs assume.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/jdavis-cyber/lliam-gov/main/scripts/install.sh | bash
+# Change into the folder the installer printed. This is the usual one.
 cd "${HERMES_HOME:-$HOME/.lliam}/hermes-agent"
 
 # Add dev/test extras on top of the standard install.
@@ -372,7 +373,7 @@ imported by `discover_builtin_tools()` in `tools/registry.py` when `model_tools`
 loads. There is **no** manual import list in `model_tools.py` to maintain.
 
 You must still add the tool name to the appropriate list in `toolsets.py`
-(for example `_HERMES_CORE_TOOLS` or a dedicated toolset); otherwise the tool
+(for example `_LLIAM_CORE_TOOLS` or a dedicated toolset); otherwise the tool
 registers but is never exposed to the agent. If you introduce a new toolset,
 add it in `toolsets.py` and wire it into the relevant platform presets.
 

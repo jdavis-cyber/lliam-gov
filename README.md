@@ -52,6 +52,17 @@ curl -fsSL https://raw.githubusercontent.com/jdavis-cyber/lliam-gov/main/scripts
 iex (irm https://raw.githubusercontent.com/jdavis-cyber/lliam-gov/main/scripts/install.ps1)
 ```
 
+If the upstream agent this project is based on is already installed on the machine, give Lliam-GOV its own folder first. Without this, the installer reuses the existing install and updates that instead:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/jdavis-cyber/lliam-gov/main/scripts/install.sh | LLIAM_HOME="$HOME/.lliam" bash
+```
+
+```powershell
+$env:LLIAM_HOME = "$env:LOCALAPPDATA\lliam"
+iex (irm https://raw.githubusercontent.com/jdavis-cyber/lliam-gov/main/scripts/install.ps1)
+```
+
 Then run `lliam-gov doctor` to check the setup. Developers who cloned the repository can run `./setup-lliam.sh` instead.
 
 ## Evaluation boundaries

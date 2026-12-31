@@ -65,3 +65,7 @@
 /skills/                                    @jdavis-cyber
 /optional-skills/                           @jdavis-cyber
 AGENTS.md                                   @jdavis-cyber
+
+# Pages that can run code, and data files, inside the released folders
+*.mdx                                       @jdavis-cyber
+*.json                                      @jdavis-cyber

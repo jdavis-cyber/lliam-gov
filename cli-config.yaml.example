@@ -189,7 +189,7 @@ model:
 # -----------------------------------------------------------------------------
 # Working directory behavior:
 #   - CLI (`lliam-gov` command): Uses "." (current directory where you run lliam-gov)
-#   - Cron: Uses terminal.cwd here; legacy .env cwd values are deprecated
+#   - Cron: Uses the job's own workdir if it has one, otherwise the directory the scheduler runs in
 terminal:
   backend: "local"
   cwd: "."  # For local backend: "." = current directory. Ignored for remote backends unless a backend documents otherwise.
@@ -583,10 +583,10 @@ agent:
   # api_max_retries: 3
 
   # After the agent edits code without fresh passing verification, nudge it to
-  # verify before finishing. The default "auto" enables it on interactive
-  # coding surfaces (CLI, TUI, desktop) and programmatic callers. Set true or
-  # false to force it on or off; the HERMES_VERIFY_ON_STOP env var (1/0) takes precedence.
-  # verify_on_stop: auto
+  # verify before finishing. Off by default. Set true to turn it on, or "auto"
+  # to turn it on only for interactive coding surfaces (CLI, TUI, desktop) and
+  # programmatic callers. The HERMES_VERIFY_ON_STOP env var (1/0) takes precedence.
+  # verify_on_stop: false
 
   # Enable verbose logging
   verbose: false

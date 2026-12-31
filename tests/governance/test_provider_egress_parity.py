@@ -61,6 +61,15 @@ def test_provider_egress_entries_are_exact_hosts():
         assert host.count(".") >= 2, f"{host} is too broad for a provider entry"
 
 
+def test_squid_dstdomain_matches_host():
+    """The proxy form of each approved host must name that same host, so an
+    operator who builds a filter from it allows nothing extra."""
+    for entry in _egress_entries():
+        host = str(entry["host"])
+        expected = host[1:] if host.startswith("*.") else host
+        assert entry.get("squid_dstdomain") == expected, host
+
+
 def test_every_provider_egress_host_belongs_to_an_allowlisted_provider():
     allowed = set(_load("cli-config.gov.yaml")["security"]["allowed_providers"])
     remote = _remote_provider_hosts()
