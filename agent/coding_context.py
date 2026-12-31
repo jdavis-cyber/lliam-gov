@@ -664,11 +664,13 @@ _GIT_SAFE_ENV = {"GIT_ALLOW_PROTOCOL": "", "GIT_NO_LAZY_FETCH": "1"}
 
 def _run_git(cwd: Path, *args: str) -> subprocess.CompletedProcess[bytes]:
     _popen_kwargs = {"creationflags": windows_hide_flags()} if IS_WINDOWS else {}
+    env = {**os.environ, **_GIT_SAFE_ENV}
+    env.pop("GIT_CONFIG", None)  # git config would read that file instead of the repo's
     return subprocess.run(
         ["git", *_GIT_SAFE_ARGS, "-C", str(cwd), *args],
         capture_output=True,
         timeout=_GIT_TIMEOUT,
-        env={**os.environ, **_GIT_SAFE_ENV},
+        env=env,
         **_popen_kwargs,
     )
 
@@ -682,12 +684,12 @@ def _git(cwd: Path, *args: str) -> str:
     return out.stdout.decode("utf-8", "replace").strip() if out.returncode == 0 else ""
 
 
-def _git_status(cwd: Path) -> Optional[str]:
+def _git_status(cwd: Path) -> Optional[tuple[str, bool]]:
     """``git status`` with every content filter switched off, or ``None`` if it fails.
 
     The user's own filters go too: a trusted one can read the repo's config, as
-    git-lfs does with lfs.extension.*.clean. A filtered file that was touched but
-    not changed can then count as modified.
+    git-lfs does with lfs.extension.*.clean. An unchanged filtered file can then
+    count as modified, so the second value says whether any filter was off.
     """
     try:
         config = _run_git(cwd, "config", "--list", "--name-only", "-z")
@@ -706,7 +708,7 @@ def _git_status(cwd: Path) -> Optional[str]:
         out = _run_git(cwd, *overrides, "status", "--porcelain=2", "--branch", "--ignore-submodules=dirty")
     except (OSError, ValueError, subprocess.SubprocessError):  # ValueError: undecodable name
         return None
-    return out.stdout.decode("utf-8", "replace").strip() if out.returncode == 0 else None
+    return (out.stdout.decode("utf-8", "replace").strip(), bool(overrides)) if out.returncode == 0 else None
 
 
 def _parse_status(porcelain: str) -> tuple[dict[str, str], dict[str, int]]:
@@ -862,7 +864,8 @@ def build_coding_workspace_block(cwd: Optional[str | Path] = None) -> str:
 
     if git_root is not None:
         status = _git_status(root)
-        branch, counts = _parse_status(status or "")
+        porcelain, filters_off = status or ("", False)
+        branch, counts = _parse_status(porcelain)
         head = branch.get("head", "")
         if head and head != "(detached)":
             line = f"- Branch: {head}"
@@ -885,8 +888,11 @@ def build_coding_workspace_block(cwd: Optional[str | Path] = None) -> str:
             lines.append("- Worktree: linked (git state shared with primary tree)")
 
         if status is not None:
+            modified = "modified"
+            if filters_off:
+                modified += " (may include unchanged files, git filters are off)"
             dirty = [f"{n} {label}" for label, n in (
-                ("staged", counts["staged"]), ("modified", counts["modified"]),
+                ("staged", counts["staged"]), (modified, counts["modified"]),
                 ("untracked", counts["untracked"]), ("conflicts", counts["conflicts"]),
             ) if n]
             lines.append(f"- Status: {', '.join(dirty) if dirty else 'clean'}")

@@ -54,10 +54,6 @@ def build_write_denied_paths(home: str) -> set[str]:
             # Top-level Anthropic PKCE credential store remains sensitive even
             # when a profile is active; default/non-profile sessions still read it.
             str(lliam_root / ".anthropic_oauth.json"),
-            # LG-IR-01: the durable kill-switch state (agent/killswitch.py) —
-            # the halted agent must not be able to release its own halt.
-            str(lliam_root / "killswitch.state"),
-            str(lliam_home / "killswitch.state"),
             os.path.join(home, ".netrc"),
             os.path.join(home, ".pgpass"),
             os.path.join(home, ".npmrc"),
@@ -126,13 +122,13 @@ def get_write_block_error(path: str, *, cwd: str) -> Optional[str]:
     home = os.path.realpath(os.path.expanduser("~"))
     denied = f"Write denied: '{path}' is a protected system/credential file."
 
-    if resolved in build_write_denied_paths(home):
+    denied_paths, prefixes = build_write_denied_paths(home), build_write_denied_prefixes(home)
+    bases = _store_bases()
+    known = {home, *denied_paths, *prefixes, *bases, *_area_roots(bases, _PROTECTED_AREAS + _SKILL_STORE_AREAS)}
+    targets = {resolved, os.path.abspath(expanded), *_other_spellings(resolved, known)}
+    if targets & denied_paths or any(t.startswith(p) for t in targets for p in prefixes):
         return denied
-    for prefix in build_write_denied_prefixes(home):
-        if resolved.startswith(prefix):
-            return denied
 
-    targets = (resolved, os.path.abspath(expanded))
     if _in_home_area(targets, _PROTECTED_AREAS):
         return denied
 
@@ -164,8 +160,39 @@ _SKILL_STORE_AREAS = ("skills", "pending")
 # key store (LG-DP-08): the subject it protects must not rewrite it. logs/ holds
 # the governance audit ledger (LG-AU-07): the subject of the audit must not
 # rewrite its own record; system loggers write there directly, not through tools.
+# killswitch.state (LG-IR-01): the halted agent must not release its own halt.
 _PROTECTED_AREAS = ("auth.json", "auth/google_oauth.json", ".anthropic_oauth.json",
-                    "mcp-tokens", "pairing", "keys", "logs")
+                    "mcp-tokens", "pairing", "keys", "logs", "killswitch.state")
+
+
+def _other_spellings(resolved: str, known: set[str]) -> set[str]:
+    """``resolved`` as it reads from each known path that is the same file or a folder above it.
+
+    realpath() leaves some second names for one file alone: a hard link, and on
+    macOS /System/Volumes/Data/..., /.vol/<device>/<inode>, another letter case
+    and another Unicode form. A hard link to a file inside a known folder is not
+    found.
+    """
+    by_identity: dict[tuple[int, int], list[str]] = {}
+    for path in known:
+        try:
+            info = os.stat(path)
+        except (OSError, ValueError):
+            continue
+        by_identity.setdefault((info.st_dev, info.st_ino), []).append(path)
+    spellings: set[str] = set()
+    current, rest = resolved, ""
+    while True:
+        try:
+            info = os.stat(current)
+            for path in by_identity.get((info.st_dev, info.st_ino), ()):
+                spellings.add(os.path.join(path, rest) if rest else path)
+        except (OSError, ValueError):
+            pass
+        parent, name = os.path.split(current)
+        if parent == current:
+            return spellings
+        current, rest = parent, os.path.join(name, rest) if rest else name
 
 
 def _store_bases() -> set[str]:
@@ -179,8 +206,8 @@ def _store_bases() -> set[str]:
     return bases
 
 
-def _area_roots(bases: set[str], areas: tuple[str, ...]) -> list[str]:
-    """Case-folded paths of these home areas, for every profile.
+def _area_roots(bases: set[str], areas: tuple[str, ...]) -> set[str]:
+    """Paths of these home areas, for every profile.
 
     Each area is listed by its literal path and by its realpath, so a store
     that is a symlink to a directory outside the home is still protected
@@ -197,12 +224,12 @@ def _area_roots(bases: set[str], areas: tuple[str, ...]) -> list[str]:
     for home in homes:
         for area in areas:
             store = os.path.join(home, area)
-            roots.add(os.path.abspath(store).casefold())
+            roots.add(os.path.abspath(store))
             try:
-                roots.add(os.path.realpath(store).casefold())
+                roots.add(os.path.realpath(store))
             except (OSError, ValueError):
                 pass
-    return sorted(roots)
+    return roots
 
 
 def _in_home_area(candidates, areas: tuple[str, ...]) -> bool:
@@ -212,7 +239,7 @@ def _in_home_area(candidates, areas: tuple[str, ...]) -> bool:
     do not exist yet. Case-folded because the default macOS file system opens
     the same file under any casing, while realpath keeps the caller's."""
     bases = _store_bases()
-    roots = _area_roots(bases, areas)
+    roots = {root.casefold() for root in _area_roots(bases, areas)}
     names = [tuple(area.split("/")) for area in areas]
     # The profiles folder may itself be a link to somewhere else.
     parents = [(base, False) for base in bases]

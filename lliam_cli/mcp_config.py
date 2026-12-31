@@ -246,8 +246,9 @@ def _probe_single_server(
     if issues:
         raise ValueError("; ".join(issues))
     # Connecting starts the server, so an unapproved one already in the config
-    # is refused here too. The copy keeps the caller's entry as it is.
-    denial = mcp_install_denial(name, copy.deepcopy(config))
+    # is refused here too. The saved tools are left out: listing tools uses none,
+    # and `mcp configure` must reach the server to correct a wrong list.
+    denial = mcp_install_denial(name, {key: copy.deepcopy(value) for key, value in config.items() if key != "tools"})
     if denial:
         raise ValueError(denial)
 
@@ -887,6 +888,15 @@ def cmd_mcp_configure(args):
         _warning("Server reports no tools.")
         return
 
+    from lliam_cli.mcp_catalog import _enforced_tools, _write_tools_include
+
+    approved = _enforced_tools(name)
+    if approved:
+        all_tools = [t for t in all_tools if t[0] in approved]
+        if not all_tools:
+            _warning("Server reports none of the tools the allowlist approves.")
+            return
+
     # Determine which are currently enabled
     tools_cfg = cfg.get("tools", {})
     if isinstance(tools_cfg, dict):
@@ -927,25 +937,14 @@ def cmd_mcp_configure(args):
         pre_selected,
     )
 
-    if chosen == pre_selected:
+    chosen_names = [tool_names[i] for i in sorted(chosen)]
+    # An enforced allowlist needs an exact list, so a wrong or missing one is saved again.
+    if chosen == pre_selected and (not approved or include == chosen_names):
         _info("No changes made.")
         return
 
-    # Update config
-    config = load_config()
-    server_entry = cfg_get(config, "mcp_servers", name, default={})
-
-    if len(chosen) == total:
-        # All selected → remove include/exclude (register all)
-        server_entry.pop("tools", None)
-    else:
-        chosen_names = [tool_names[i] for i in sorted(chosen)]
-        server_entry.setdefault("tools", {})
-        server_entry["tools"]["include"] = chosen_names
-        server_entry["tools"].pop("exclude", None)
-
-    config.setdefault("mcp_servers", {})[name] = server_entry
-    save_config(config)
+    # All selected → no filter (register all), unless the allowlist caps the list.
+    _write_tools_include(name, chosen_names if approved or len(chosen) < total else None)
 
     new_count = len(chosen)
     _success(f"Updated config: {new_count}/{total} tools enabled")

@@ -895,3 +895,42 @@ class TestMcpReauth:
         cmd_mcp_reauth(_make_args(name="ghost", all=False))
         out = capsys.readouterr().out
         assert "not found" in out
+
+
+class TestConfigureWithAllowlist:
+    @pytest.mark.parametrize("saved,chosen,expected", [
+        (None, {0, 1}, ["read", "search"]),               # all approved tools
+        (["read", "delete"], {0}, ["read"]),              # repairs a list the runtime refuses
+        (["read"], {0, 1}, ["read", "search"]),
+    ])
+    def test_saves_only_what_the_runtime_accepts(self, monkeypatch, saved, chosen, expected):
+        import sys
+        from lliam_cli import mcp_config
+        from tools import mcp_allowlist, mcp_tool
+
+        entry = {"command": "uvx", "args": ["demo"]}
+        policy = {"approved_servers": [{
+            "name": "demo", **entry, "scope": {"include": ["read", "search"]}}]}
+        mcp_config._save_mcp_server("demo", {**entry, **({"tools": {"include": saved}} if saved else {})})
+        monkeypatch.setattr(mcp_allowlist, "mcp_enforcement_enabled", lambda: True)
+        monkeypatch.setattr(mcp_allowlist, "_load_policy", lambda: policy)
+        monkeypatch.setattr(sys.stdin, "isatty", lambda: True, raising=False)
+
+        class Server:
+            _tools = [type("T", (), {"name": n, "description": ""}) for n in ("read", "delete", "search")]
+
+            async def shutdown(self):
+                pass
+
+        async def connect(name, config):
+            return Server()
+
+        offered = []
+        monkeypatch.setattr(mcp_tool, "_connect_server", connect)
+        monkeypatch.setattr("lliam_cli.curses_ui.curses_checklist",
+                            lambda title, labels, pre: offered.extend(labels) or chosen)
+        mcp_config.cmd_mcp_configure(_make_args(name="demo"))
+        assert [label.split()[0] for label in offered] == ["read", "search"]
+        server = mcp_config._get_mcp_servers()["demo"]
+        assert server["tools"]["include"] == expected
+        assert mcp_allowlist.check_mcp_server("demo", server).allowed

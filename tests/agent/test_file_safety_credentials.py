@@ -14,6 +14,7 @@ readable, and that the existing ``skills/.hub`` deny still applies.
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 
 import pytest
@@ -374,7 +375,7 @@ def test_auth_json_write_denied_through_symlink(tmp_path, fake_home):
 
 
 STORES = ["auth.json", "auth/google_oauth.json", ".anthropic_oauth.json", "mcp-tokens/server.json",
-          "pairing/telegram.json", "keys/data.key", "logs/agent-audit.log"]
+          "pairing/telegram.json", "keys/data.key", "logs/agent-audit.log", "killswitch.state"]
 
 
 @pytest.mark.parametrize("name", STORES + [name.upper() for name in STORES])
@@ -419,3 +420,44 @@ def test_stores_write_denied_when_the_profiles_folder_is_a_link(tmp_path, monkey
     assert fs.is_write_denied(f"{elsewhere}/new/{name}")
     assert fs.is_write_denied(f"{root}/profiles/new/{name}")
     assert not fs.is_write_denied(f"{elsewhere}/new/project/{name}")
+
+
+@pytest.mark.parametrize("name", [name for name in STORES if name.endswith(("auth.json", "oauth.json", ".state"))])
+def test_store_write_denied_through_a_hard_link(tmp_path, monkeypatch, name):
+    import agent.file_safety as fs
+
+    root = tmp_path / ".lliam"
+    monkeypatch.setattr(fs, "_lliam_home_path", lambda: root)
+    monkeypatch.setattr(fs, "_lliam_root_path", lambda: root)
+    for home in (root, root / "profiles" / "other"):
+        store = _create(home, name)
+        link = tmp_path / f"{home.name}-{store.name}.txt"
+        os.link(store, link)
+        assert fs.is_write_denied(str(link))
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="macOS path aliases")
+@pytest.mark.parametrize("exists", [True, False])
+def test_write_denied_through_macos_path_aliases(tmp_path, monkeypatch, exists):
+    import agent.file_safety as fs
+
+    user = Path(os.path.realpath(tmp_path)) / "us\u00e9r"
+    root = user / ".lliam"
+    root.mkdir(parents=True)
+    (user / ".ssh").mkdir()
+    monkeypatch.setenv("HOME", str(user))
+    monkeypatch.setattr(fs, "_lliam_home_path", lambda: root)
+    monkeypatch.setattr(fs, "_lliam_root_path", lambda: root)
+    names = [".lliam/auth.json", ".lliam/logs/agent-audit.log", ".lliam/profiles/new/auth.json",
+             ".ssh/id_rsa", ".ssh/new_key", ".netrc"]
+    if exists:
+        for name in names:
+            _create(user, name)
+    info = user.stat()
+    homes = [f"/System/Volumes/Data{user}", f"/.vol/{info.st_dev}/{info.st_ino}",
+             str(user).replace("\u00e9", "e\u0301")]
+    assert all(os.path.samefile(home, user) for home in homes)
+    for home in homes:
+        for name in names:
+            assert fs.is_write_denied(f"{home}/{name}"), (home, name)
+        assert not fs.is_write_denied(f"{home}/notes.txt")

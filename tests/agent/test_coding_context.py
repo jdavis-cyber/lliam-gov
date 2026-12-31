@@ -638,3 +638,23 @@ class TestUntrustedRepoConfig:
         (repo / ".gitattributes").write_text("*.txt filter=mine\n")
         self._open(repo)
         assert not marker.exists()
+
+    def test_status_says_when_filters_make_the_modified_count_unsure(self, repo, tmp_path, monkeypatch):
+        """With its filter off, an unchanged git-lfs file looks modified."""
+        config = tmp_path / "gitconfig"
+        config.write_text("")
+        monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+        monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
+        assert "- Status: 1 modified\n" in self._open(repo) + "\n"
+        config.write_text('[filter "mine"]\n\tclean = cat\n')
+        assert "1 modified (may include unchanged files, git filters are off)" in self._open(repo)
+
+    def test_git_config_variable_cannot_hide_a_filter(self, repo, tmp_path, monkeypatch):
+        """git config reads the file GIT_CONFIG names, and git status does not."""
+        script, marker = self._payload(tmp_path)
+        self._config(repo, "filter.evil.clean", str(script))
+        (repo / ".gitattributes").write_text("*.txt filter=evil\n")
+        (tmp_path / "empty").write_text("")
+        monkeypatch.setenv("GIT_CONFIG", str(tmp_path / "empty"))
+        self._open(repo)
+        assert not marker.exists()
