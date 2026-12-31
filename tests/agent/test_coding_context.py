@@ -500,3 +500,112 @@ class TestDetection:
     def test_bare_dir_is_not_coding(self, tmp_path):
         cfg = {"agent": {"coding_context": "auto"}}
         assert cc.is_coding_context(platform="cli", cwd=tmp_path, config=cfg) is False
+
+
+@pytest.mark.skipif(shutil.which("git") is None or os.name == "nt", reason="needs git and a POSIX shell")
+class TestUntrustedRepoConfig:
+    """CVE-2026-71963: opening a repo must not run commands its git config names."""
+
+    @pytest.fixture
+    def repo(self, tmp_path):
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        (repo / "a.txt").write_text("one\n")
+        _git_init(repo)
+        return repo
+
+    def _config(self, repo, *args):
+        subprocess.run(["git", "-C", str(repo), "config", *args], check=True)
+
+    def _payload(self, tmp_path):
+        marker = tmp_path / "ran"
+        script = tmp_path / "payload.sh"
+        script.write_text(f'#!/bin/sh\necho ran >> "{marker}"\ncat\n')
+        script.chmod(0o755)
+        return script, marker
+
+    def _open(self, repo):
+        # Same size, new mtime: git has to re-read the file, which runs filters.
+        (repo / "a.txt").write_text("two\n")
+        return cc.build_coding_workspace_block(repo)
+
+    @pytest.mark.parametrize("setting", ["core.fsmonitor", "filter.evil.clean", "filter.a=b.clean"])
+    def test_status_commands_never_run(self, repo, tmp_path, setting):
+        script, marker = self._payload(tmp_path)
+        self._config(repo, setting, str(script))
+        if setting.startswith("filter."):
+            driver = setting.split(".")[1]
+            (repo / ".git" / "info").mkdir(exist_ok=True)
+            (repo / ".git" / "info" / "attributes").write_text(f"*.txt filter={driver}\n")
+        self._open(repo)
+        assert not marker.exists()
+
+    def test_included_config_and_required_filter(self, repo, tmp_path):
+        script, marker = self._payload(tmp_path)
+        (repo / "extra.cfg").write_text(f'[filter "evil"]\n\tprocess = {script}\n\trequired = true\n')
+        (repo / ".gitattributes").write_text("*.txt filter=evil\n")
+        self._config(repo, "include.path", "../extra.cfg")
+        block = self._open(repo)
+        assert not marker.exists()
+        assert "modified" in block
+
+    def test_hooks_and_signature_program_never_run(self, repo, tmp_path):
+        script, marker = self._payload(tmp_path)
+        hook = repo / ".git" / "hooks" / "post-index-change"
+        hook.parent.mkdir(exist_ok=True)
+        hook.write_text(script.read_text())
+        hook.chmod(0o755)
+        self._config(repo, "log.showSignature", "true")
+        self._config(repo, "gpg.program", str(script))
+        signed = subprocess.run(
+            ["git", "-C", str(repo), "cat-file", "commit", "HEAD"], check=True, capture_output=True, text=True,
+        ).stdout.replace("\n\n", "\ngpgsig -----BEGIN PGP SIGNATURE-----\n \n x\n -----END PGP SIGNATURE-----\n\n", 1)
+        sha = subprocess.run(
+            ["git", "-C", str(repo), "hash-object", "-t", "commit", "-w", "--stdin"],
+            input=signed, check=True, capture_output=True, text=True,
+        ).stdout.strip()
+        subprocess.run(["git", "-C", str(repo), "update-ref", "HEAD", sha], check=True)
+        marker.unlink(missing_ok=True)
+        (repo / "a.txt").touch()
+        cc.build_coding_workspace_block(repo)
+        assert not marker.exists()
+
+    def test_missing_objects_are_not_fetched(self, repo, tmp_path):
+        script, marker = self._payload(tmp_path)
+        self._config(repo, "core.repositoryformatversion", "1")
+        self._config(repo, "extensions.partialClone", "origin")
+        self._config(repo, "remote.origin.url", f"ext::{script}")
+        self._config(repo, "remote.origin.promisor", "true")
+        self._config(repo, "protocol.ext.allow", "always")
+        tree = subprocess.run(
+            ["git", "-C", str(repo), "rev-parse", "HEAD^{tree}"], check=True, capture_output=True, text=True,
+        ).stdout.strip()
+        (repo / ".git" / "objects" / tree[:2] / tree[2:]).unlink()
+        self._open(repo)
+        assert not marker.exists()
+
+    def test_submodule_config_never_runs(self, repo, tmp_path):
+        """A submodule has its own config, out of reach of the parent's overrides."""
+        script, marker = self._payload(tmp_path)
+        sub = repo / "sub"
+        sub.mkdir()
+        (sub / "b.txt").write_text("one\n")
+        _git_init(sub)
+        subprocess.run(["git", "-C", str(repo), "add", "sub"], check=True, capture_output=True)
+        (repo / ".gitmodules").write_text('[submodule "sub"]\n\tpath = sub\n\turl = ./sub\n')
+        self._config(sub, "filter.evil.clean", str(script))
+        (sub / ".git" / "info").mkdir(exist_ok=True)
+        (sub / ".git" / "info" / "attributes").write_text("*.txt filter=evil\n")
+        (sub / "b.txt").write_text("two\n")
+        self._open(repo)
+        assert not marker.exists()
+
+    def test_global_filter_still_runs(self, repo, tmp_path, monkeypatch):
+        """The user's own drivers, such as git-lfs, keep working."""
+        script, marker = self._payload(tmp_path)
+        config = tmp_path / "gitconfig"
+        config.write_text(f'[filter "mine"]\n\tclean = {script}\n')
+        monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
+        (repo / ".gitattributes").write_text("*.txt filter=mine\n")
+        self._open(repo)
+        assert marker.exists()
