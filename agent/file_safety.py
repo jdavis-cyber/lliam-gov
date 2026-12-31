@@ -105,9 +105,21 @@ def get_safe_write_roots() -> set[str]:
 
 
 def get_write_block_error(path: str, *, cwd: str) -> Optional[str]:
-    """Return the denial reason, anchoring relative paths at the operation's cwd.
+    """Return why this write is refused: a protected file, or outside the safe roots."""
+    error = get_protected_write_error(path, cwd=cwd)
+    if error:
+        return error
+    resolved = os.path.realpath(os.path.join(cwd, os.path.expanduser(str(path))))
+    roots = get_safe_write_roots()
+    if roots and not any(resolved == root or resolved.startswith(root + os.sep) for root in roots):
+        return f"Write denied: '{path}' is a protected system/credential file."
+    return None
 
-    Check both the supplied name and the real target, including dangling
+
+def get_protected_write_error(path: str, *, cwd: str) -> Optional[str]:
+    """Return the denial reason for a protected file, whatever the safe roots are.
+
+    Relative paths are anchored at the operation's cwd. Check both the supplied name and the real target, including dangling
     symlinks used to create files. Environment-file denials have no override.
     """
     expanded = os.path.join(cwd, os.path.expanduser(str(path)))
@@ -126,7 +138,9 @@ def get_write_block_error(path: str, *, cwd: str) -> Optional[str]:
     home = os.path.realpath(os.path.expanduser("~"))
     denied = f"Write denied: '{path}' is a protected system/credential file."
 
-    denied_paths, prefixes = build_write_denied_paths(home), build_write_denied_prefixes(home)
+    policy_files, policy_folders = _configured_policy_paths()
+    denied_paths = build_write_denied_paths(home) | policy_files
+    prefixes = build_write_denied_prefixes(home) + policy_folders
     bases = _store_bases()
     known = {home, *denied_paths, *prefixes, *bases, *_area_roots(bases, _PROTECTED_AREAS + _SKILL_STORE_AREAS)}
     targets = {resolved, *canonical, os.path.abspath(expanded)}
@@ -145,16 +159,6 @@ def get_write_block_error(path: str, *, cwd: str) -> Optional[str]:
             "skill_manage; they apply after operator approval."
         )
 
-    safe_roots = get_safe_write_roots()
-    if safe_roots:
-        allowed = False
-        for safe_root in safe_roots:
-            if resolved == safe_root or resolved.startswith(safe_root + os.sep):
-                allowed = True
-                break
-        if not allowed:
-            return denied
-
     return None
 
 
@@ -168,7 +172,36 @@ _SKILL_STORE_AREAS = ("skills", "pending")
 # rewrite its own record; system loggers write there directly, not through tools.
 # killswitch.state (LG-IR-01): the halted agent must not release its own halt.
 _PROTECTED_AREAS = ("auth.json", "auth/google_oauth.json", ".anthropic_oauth.json",
-                    "mcp-tokens", "pairing", "keys", "logs", "killswitch.state")
+                    "mcp-tokens", "pairing", "keys", "logs", "killswitch.state",
+                    # The strict policy files. They are read from here before the
+                    # installed copy, so writing one would approve anything (KGS-1141).
+                    "policy", "provider-allowlist.yaml", "mcp-allowlist.yaml", "egress-allowlist.yaml",
+                    "model-cards.yaml", "model_manifest.yaml")
+
+
+def _configured_policy_paths() -> tuple[set[str], list[str]]:
+    """Policy files the configuration names, and policy folders outside the home."""
+    install = Path(__file__).resolve().parent.parent
+    folders = [install / "policy"]
+    names = [getenv_compat("SKILL_POLICY"), getenv_compat("INPUT_POLICY")]
+    overlay = getenv_compat("CONFIG")
+    if overlay:
+        names.append(overlay)
+        folders.append(Path(overlay).expanduser().parent / "policy")
+    try:
+        from lliam_cli.config import load_config
+        security = load_config().get("security") or {}
+    except Exception:
+        security = {}
+    names += [security.get(key) for key in (
+        "provider_allowlist_path", "mcp_allowlist_path", "model_cards_path", "model_manifest_path")]
+    names += [(security.get(key) or {}).get("policy_path") for key in ("egress", "tool_risk_policy")]
+    files = {
+        os.path.realpath(base / Path(str(name).strip()).expanduser())
+        for name in names if name and str(name).strip()
+        for base in (_lliam_home_path(), install)
+    }
+    return files, [os.path.realpath(folder) + os.sep for folder in folders]
 
 
 def macos_canonical_paths(path: str) -> set[str]:

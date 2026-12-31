@@ -518,3 +518,87 @@ def test_policy_calls_a_protected_file_sensitive_inside_a_safe_root(tmp_path, mo
     monkeypatch.setattr(fs, "get_safe_write_roots", lambda: {str(root.parent)})
     assert tool_policy._classify_file_write(str(root / "killswitch.state")) == "file_write.sensitive_path"
     assert tool_policy._classify_file_write(str(root / "notes.txt")) == "file_write.in_safe_root"
+
+
+def test_policy_calls_a_protected_file_sensitive_outside_the_safe_root(tmp_path, monkeypatch):
+    import agent.file_safety as fs
+    from tools import tool_policy
+
+    base = Path(os.path.realpath(tmp_path))
+    root, project = base / ".lliam", base / "project"
+    root.mkdir()
+    project.mkdir()
+    monkeypatch.setattr(fs, "_lliam_home_path", lambda: root)
+    monkeypatch.setattr(fs, "_lliam_root_path", lambda: root)
+    monkeypatch.setattr(fs, "get_safe_write_roots", lambda: {str(project)})
+    assert tool_policy._classify_file_write(str(root / "killswitch.state")) == "file_write.sensitive_path"
+    assert tool_policy._classify_file_write(str(root / "notes.txt")) == "file_write.outside_safe_root"
+    assert tool_policy._classify_file_write(str(project / "notes.txt")) == "file_write.in_safe_root"
+
+
+# The strict lists are read from the home before the installed copy, and a change
+# takes effect mid-session: an agent that can write one approves its own provider.
+@pytest.mark.parametrize("name", [
+    "policy/provider-allowlist.yaml", "policy/governed/model-cards.yaml", "Policy/tool-risk-policy.yaml",
+    "provider-allowlist.yaml", "mcp-allowlist.yaml", "egress-allowlist.yaml", "model-cards.yaml",
+    "model_manifest.yaml",
+])
+@pytest.mark.parametrize("where", ["", "profiles/other"])
+def test_policy_files_write_denied_in_every_profile(tmp_path, monkeypatch, where, name):
+    import agent.file_safety as fs
+
+    root = tmp_path / ".lliam"
+    root.mkdir()
+    monkeypatch.setattr(fs, "_lliam_home_path", lambda: root)
+    monkeypatch.setattr(fs, "_lliam_root_path", lambda: root)
+    assert fs.is_write_denied(str(root / where / name))
+    assert not fs.is_write_denied(str(tmp_path / "project" / name))
+
+
+def test_policy_files_named_in_the_configuration_write_denied(tmp_path, monkeypatch):
+    import agent.file_safety as fs
+    from lliam_cli import config as cfg_mod
+
+    root, custom = tmp_path / ".lliam", tmp_path / "custom"
+    root.mkdir()
+    custom.mkdir()
+    monkeypatch.setattr(fs, "_lliam_home_path", lambda: root)
+    monkeypatch.setattr(fs, "_lliam_root_path", lambda: root)
+    monkeypatch.setattr(cfg_mod, "load_config", lambda *a, **k: {"security": {
+        "provider_allowlist_path": str(custom / "providers.yaml"),
+        "mcp_allowlist_path": "lists/mcp.yaml",
+        "egress": {"policy_path": str(custom / "egress.yaml")},
+        "tool_risk_policy": None,
+    }})
+    monkeypatch.setenv("LLIAM_CONFIG", str(custom / "overlay.yaml"))
+    monkeypatch.setenv("LLIAM_SKILL_POLICY", str(custom / "skills.yaml"))
+    for denied in ("providers.yaml", "egress.yaml", "overlay.yaml", "skills.yaml", "policy/input-trust-policy.yaml"):
+        assert fs.is_write_denied(str(custom / denied)), denied
+    assert fs.is_write_denied(str(root / "lists/mcp.yaml"))
+    assert not fs.is_write_denied(str(custom / "notes.txt"))
+
+
+def test_the_installed_policy_folder_write_denied():
+    import agent.file_safety as fs
+
+    install = Path(fs.__file__).resolve().parent.parent
+    assert fs.is_write_denied(str(install / "policy" / "provider-allowlist.yaml"))
+    assert not fs.is_write_denied(str(install / "README.md"))
+
+
+@pytest.mark.parametrize("command", [
+    "echo x > ~/.hermes/policy/provider-allowlist.yaml",
+    "cp evil.yaml $HERMES_HOME/mcp-allowlist.yaml",
+    "sed -i s/a/b/ ~/.hermes/policy/tool-risk-policy.yaml",
+    "echo x | tee ~/.hermes/model_manifest.yaml",
+])
+def test_terminal_writes_to_policy_files_need_approval(command):
+    from tools.approval import detect_dangerous_command
+
+    assert detect_dangerous_command(command)[0]
+
+
+def test_reading_policy_files_in_the_terminal_needs_no_approval():
+    from tools.approval import detect_dangerous_command
+
+    assert not detect_dangerous_command("cat ~/.hermes/policy/provider-allowlist.yaml")[0]

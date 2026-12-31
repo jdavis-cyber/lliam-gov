@@ -673,25 +673,15 @@ def _classify_file_write(path_arg: str) -> str:
     """Split file_write.* by the resolved target via the file_safety backend."""
     from agent import file_safety as fs
     resolved = os.path.realpath(os.path.expanduser(str(path_arg or "")))
-    home = os.path.realpath(os.path.expanduser("~"))
     try:
-        if resolved in fs.build_write_denied_paths(home):
+        if fs.get_protected_write_error(resolved, cwd=os.getcwd()):
             return "file_write.sensitive_path"
-        for prefix in fs.build_write_denied_prefixes(home):
-            if resolved.startswith(prefix):
-                return "file_write.sensitive_path"
     except Exception:
         return "file_write.sensitive_path"   # backend fault → most restrictive
-    roots = fs.get_safe_write_roots()
-    if roots:
-        for root in roots:
-            if resolved == root or resolved.startswith(root + os.sep):
-                return "file_write.sensitive_path" if fs.is_write_denied(resolved) else "file_write.in_safe_root"
-        return "file_write.outside_safe_root"
-    # No safe root configured: the denylist above still applied; the remaining
-    # writes are the shipped-permissive default → bounded-mutation tier.
+    # With no safe root configured, the remaining writes are the
+    # shipped-permissive default → bounded-mutation tier.
     if fs.is_write_denied(resolved):
-        return "file_write.sensitive_path"   # lliam-home logs / mcp-tokens / pairing
+        return "file_write.outside_safe_root"
     return "file_write.in_safe_root"
 
 
