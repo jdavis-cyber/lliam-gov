@@ -38,10 +38,10 @@
   },
   "overrides": {
     "@babel/core": "7.29.7",
-    "dompurify": "3.4.17",
-    "http-proxy-middleware": "2.0.10",
+    "dompurify": "3.5.1",
+    "http-proxy-middleware": "2.0.12",
     "joi": "17.13.9",
-    "js-yaml": "4.3.2",
+    "js-yaml": "4.3.3",
     "launch-editor": "2.14.2",
     "mermaid": "11.17.2",
     "tinypool": "2.1.2",
@@ -49,16 +49,28 @@
     "undici": "7.30.1",
     "uuid": "^14.0.0",
     "webpack-bundle-analyzer": {
-      "ws": "7.5.11"
+      "ws": "7.5.16"
     },
     "webpack-dev-server": "5.2.6",
     "gray-matter": {
-      "js-yaml": "3.15.2"
+      "js-yaml": "3.15.3"
     },
     "@svgr/plugin-svgo@8.1.0": {
       "deepmerge": "npm:deepmerge-ts@8.0.2"
     },
-    "katex": "0.18.2"
+    "katex": "0.18.2",
+    "cross-spawn@^7": "7.1.2",
+    "css-what": "8.1.0",
+    "semver@^6": "6.3.2",
+    "semver@^7": "7.8.6",
+    "terser": "5.51.4",
+    "websocket-driver": "0.8.3",
+    "ws@^8": "8.23.4",
+    "es-toolkit": "1.53.1",
+    "hast-util-raw": "9.2.2",
+    "parse5": "8.1.1",
+    "postcss-selector-parser@^6": "6.1.6",
+    "postcss-selector-parser@^7": "7.1.8"
   },
   "browserslist": {
     "production": [

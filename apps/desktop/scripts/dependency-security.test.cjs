@@ -41,12 +41,7 @@ function archiveWithPath(entryPath) {
 
 async function selectedPaths(archive, selected) {
   const paths = []
-  const parser = tar.t({ onReadEntry: entry => paths.push(entry.path) }, selected)
-  await new Promise((resolve, reject) => {
-    parser.once('end', resolve)
-    parser.once('error', reject)
-    parser.end(archive)
-  })
+  await tar.list({ input: archive, onEntry: entry => { paths.push(entry.path) } }, selected)
   return paths
 }
 

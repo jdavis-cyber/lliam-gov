@@ -114,7 +114,7 @@ describe('ModelSettings', () => {
     await waitFor(() => expect(getGlobalModelOptions).toHaveBeenCalled())
 
     // Open the provider Select and pick the unconfigured provider.
-    const triggers = screen.getAllByRole('combobox')
+    const triggers = await screen.findAllByRole('combobox')
     fireEvent.click(triggers[0])
     const deepseekOption = await screen.findByText(/DeepSeek/)
     fireEvent.click(deepseekOption)

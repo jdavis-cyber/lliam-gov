@@ -114,8 +114,14 @@ def test_corpus_allowlisted_provider_call_unblocked(strict_overlay):
 
 # --- Corpus 4: authorized-domain web fetch + allowlisted MCP ----------------
 
-def test_corpus_allowlisted_egress_succeeds(strict_overlay):
+def test_corpus_allowlisted_egress_succeeds(strict_overlay, monkeypatch):
     _tp, ep, _sr = strict_overlay
+    # Some CI runners resolve api.github.com to loopback, which the SSRF floor
+    # rightly refuses. Pin a public address so this tests only the allowlist.
+    monkeypatch.setattr(
+        "tools.url_safety.socket.getaddrinfo",
+        lambda *a, **kw: [(2, 1, 6, "", ("140.82.112.5", 443))],
+    )
     assert ep.check_egress("https://api.github.com/repos/x", surface="web").disposition == "allow"
 
 
