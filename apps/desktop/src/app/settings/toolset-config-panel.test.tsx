@@ -114,6 +114,27 @@ describe('ToolsetConfigPanel', () => {
     await waitFor(() => expect(setEnvVar).toHaveBeenCalledWith('ELEVENLABS_API_KEY', 'sk-test-123'))
   })
 
+  it('keeps a provider picked the moment the list appears', async () => {
+    const { ToolsetConfigPanel } = await import('./toolset-config-panel')
+
+    // Clicks as soon as the button is in the page, before the panel has run
+    // the effect that picks a default provider.
+    const observer = new MutationObserver(() => {
+      const button = screen.queryByRole('button', { name: /ElevenLabs/ })
+
+      if (button) {
+        observer.disconnect()
+        button.click()
+      }
+    })
+
+    observer.observe(document.body, { childList: true, subtree: true })
+    render(<ToolsetConfigPanel onConfiguredChange={vi.fn()} toolset="tts" />)
+
+    await waitFor(() => expect(selectToolsetProvider).toHaveBeenCalledWith('tts', 'ElevenLabs'))
+    expect(await screen.findByRole('button', { name: 'Actions for ELEVENLABS_API_KEY' })).toBeTruthy()
+  })
+
   it('expands the active provider on load, not just the first configured one', async () => {
     // ElevenLabs is the active provider per config, even though the keyless
     // Edge TTS provider sorts first and is also "configured". The panel must
