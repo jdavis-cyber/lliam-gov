@@ -203,10 +203,10 @@ def build_ai_bom(repo: Path) -> Dict[str, Any]:
         for s in (((skills_doc.get("security") or {}).get("skill_allowlist")) or [])
         if isinstance(s, dict)
     ]
-    # An empty list is a real state: nothing is approved. A missing one is a broken file.
-    if not all(isinstance(listed, list) for listed in (
+    # An empty list is a real state: nothing is approved. A missing list or a malformed entry is a broken file.
+    if not all(isinstance(listed, list) and all(isinstance(entry, dict) for entry in listed) for listed in (
             providers_doc.get("providers"), cards_doc.get("models"), mcp_doc.get("approved_servers"))):
-        raise ValueError("AI-BOM provider, model and MCP server inventories must be lists")
+        raise ValueError("AI-BOM provider, model and MCP server inventories must be lists of mappings")
     return {
         "ai_bom_version": "lg-aibom/1",
         "application": "lliam-gov",

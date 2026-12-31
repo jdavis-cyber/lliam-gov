@@ -224,6 +224,20 @@ def test_ai_bom_needs_provider_and_model_lists(tmp_path):
         gen.build_ai_bom(tmp_path)
 
 
+@pytest.mark.parametrize("path,key", [
+    ("policy/provider-allowlist.yaml", "providers"),
+    ("policy/governed/model-cards.yaml", "models"),
+    ("policy/mcp-allowlist.yaml", "approved_servers"),
+])
+@pytest.mark.parametrize("entries", ["[null]", "[invalid-entry]", "[{id: a, name: a}, null]"])
+def test_ai_bom_refuses_a_malformed_entry(tmp_path, path, key, entries):
+    gen = _load("generate_bom")
+    _mini_repo(tmp_path, skill_hash="sha256:" + "cd" * 32, signature="a" * 64)
+    (tmp_path / path).write_text(f"{key}: {entries}\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="must be lists of mappings"):
+        gen.build_ai_bom(tmp_path)
+
+
 def test_bom_artifacts_written(tmp_path):
     gen = _load("generate_bom")
     repo = Path(__file__).resolve().parents[2]
