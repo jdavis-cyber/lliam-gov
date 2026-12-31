@@ -596,3 +596,26 @@ def test_unverifiable_token_with_reachable_providers_redirects(_gated_state):
     r = client.get("/api/auth/me")
     assert r.status_code == 401
     assert "unreachable" not in r.text.lower()
+
+
+# ---------------------------------------------------------------------------
+# Cross-origin reads (CVE-2026-140425)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("origin", ["http://localhost:3000", "http://127.0.0.1:5174"])
+def test_other_local_port_cannot_read_dashboard(monkeypatch, origin):
+    """The page carries the session token, so no other origin may read it."""
+    monkeypatch.setattr(web_server.app.state, "bound_host", "127.0.0.1", raising=False)
+    monkeypatch.setattr(web_server.app.state, "bound_port", 9119, raising=False)
+    monkeypatch.setattr(web_server.app.state, "auth_required", False, raising=False)
+    client = TestClient(web_server.app, base_url="http://127.0.0.1:9119")
+    for path in ("/", "/api/status"):
+        response = client.get(path, headers={"origin": origin})
+        assert "access-control-allow-origin" not in response.headers
+    preflight = client.options("/api/config", headers={
+        "origin": origin,
+        "access-control-request-method": "PUT",
+        "access-control-request-headers": "x-hermes-session-token",
+    })
+    assert "access-control-allow-origin" not in preflight.headers

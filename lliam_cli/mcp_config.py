@@ -9,6 +9,7 @@ configuration in ~/.hermes/config.yaml under the ``mcp_servers`` key.
 """
 
 import asyncio
+import copy
 import logging
 import os
 import re
@@ -213,6 +214,26 @@ def _resolve_mcp_server_config(config: dict) -> dict:
     return _interpolate_env_vars(config)
 
 
+def mcp_install_denial(name: str, config: dict) -> Optional[str]:
+    """Return the allowlist refusal for a proposed server, or None if approved.
+
+    When the allowlist is enforced and ``config`` names no tools yet, it is given
+    the approved ones, so the server that gets saved can also load.
+    """
+    from tools.mcp_allowlist import approved_tools, check_mcp_server, mcp_enforcement_enabled
+
+    if mcp_enforcement_enabled():
+        if not (config.get("tools") or {}).get("include"):
+            include = approved_tools(name)
+            if include:
+                config.setdefault("tools", {})["include"] = include
+        config = _resolve_mcp_server_config(config)
+    decision = check_mcp_server(name, config)
+    if not decision.allowed:
+        return f"MCP install denied by allowlist: {decision.reason}"
+    return None
+
+
 def _probe_single_server(
     name: str, config: dict, connect_timeout: float = 30
 ) -> List[Tuple[str, str]]:
@@ -224,6 +245,14 @@ def _probe_single_server(
     issues = validate_mcp_server_entry(name, config)
     if issues:
         raise ValueError("; ".join(issues))
+    # Connecting starts the server, so an unapproved one already in the config
+    # is refused here too. One refused only for its saved tools is still reached:
+    # listing tools uses none, and `mcp configure` must be able to correct the list.
+    denial = mcp_install_denial(name, copy.deepcopy(config))
+    if denial:
+        denial = mcp_install_denial(name, {key: copy.deepcopy(value) for key, value in config.items() if key != "tools"})
+    if denial:
+        raise ValueError(denial)
 
     from tools.mcp_tool import (
         _ensure_mcp_loop,
@@ -312,6 +341,7 @@ def cmd_mcp_add(args):
     raw_env = getattr(args, "env", None)
 
     server_config: Dict[str, Any] = {}
+    new_key = ""
     try:
         explicit_env = _parse_env_assignments(raw_env)
         url, command, cmd_args, _preset_applied = _apply_mcp_preset(
@@ -405,15 +435,22 @@ def cmd_mcp_add(args):
                 else:
                     api_key = _prompt("API key / Bearer token", password=True)
                     if api_key:
-                        api_key = _strip_bearer_prefix(api_key)
-                        save_env_value(env_key, api_key)
-                        _success(f"Saved to {display_lliam_home()}/.env as {env_key}")
+                        api_key = new_key = _strip_bearer_prefix(api_key)
 
                 # Set header with env var interpolation
                 if api_key or existing_key:
                     server_config["headers"] = {
                         "Authorization": f"Bearer ${{{env_key}}}"
                     }
+
+    # Discovery can launch a package runner such as npx or uvx.
+    denial = mcp_install_denial(name, server_config)
+    if denial:
+        _error(denial)
+        return
+    if new_key:
+        save_env_value(env_key, new_key)
+        _success(f"Saved to {display_lliam_home()}/.env as {env_key}")
 
     # ── Discovery: connect and list tools ─────────────────────────────
 
@@ -439,6 +476,14 @@ def cmd_mcp_add(args):
         return
 
     # ── Tool selection ────────────────────────────────────────────────
+
+    approved = (server_config.get("tools") or {}).get("include")
+    if approved:
+        tools = [t for t in tools if t[0] in approved]
+        if not tools:
+            _error("The server offers none of its approved tools — server not saved.")
+            return
+        server_config["tools"]["include"] = [t[0] for t in tools]
 
     print()
     _success(f"Connected! Found {len(tools)} tool(s) from '{name}':")
@@ -845,6 +890,15 @@ def cmd_mcp_configure(args):
         _warning("Server reports no tools.")
         return
 
+    from lliam_cli.mcp_catalog import _enforced_tools, _write_tools_include
+
+    approved = _enforced_tools(name)
+    if approved:
+        all_tools = [t for t in all_tools if t[0] in approved]
+        if not all_tools:
+            _warning("Server reports none of the tools the allowlist approves.")
+            return
+
     # Determine which are currently enabled
     tools_cfg = cfg.get("tools", {})
     if isinstance(tools_cfg, dict):
@@ -885,25 +939,14 @@ def cmd_mcp_configure(args):
         pre_selected,
     )
 
-    if chosen == pre_selected:
+    chosen_names = [tool_names[i] for i in sorted(chosen)]
+    # An enforced allowlist needs an exact list, so a wrong or missing one is saved again.
+    if chosen == pre_selected and (not approved or include == chosen_names):
         _info("No changes made.")
         return
 
-    # Update config
-    config = load_config()
-    server_entry = cfg_get(config, "mcp_servers", name, default={})
-
-    if len(chosen) == total:
-        # All selected → remove include/exclude (register all)
-        server_entry.pop("tools", None)
-    else:
-        chosen_names = [tool_names[i] for i in sorted(chosen)]
-        server_entry.setdefault("tools", {})
-        server_entry["tools"]["include"] = chosen_names
-        server_entry["tools"].pop("exclude", None)
-
-    config.setdefault("mcp_servers", {})[name] = server_entry
-    save_config(config)
+    # All selected → no filter (register all), unless the allowlist caps the list.
+    _write_tools_include(name, chosen_names if approved or len(chosen) < total else None)
 
     new_count = len(chosen)
     _success(f"Updated config: {new_count}/{total} tools enabled")

@@ -8,7 +8,7 @@ import os
 import threading
 from pathlib import Path
 
-from agent.file_safety import get_write_block_error, get_read_block_error
+from agent.file_safety import get_write_block_error, get_read_block_error, macos_canonical_paths
 from tools.binary_extensions import has_binary_extension
 from tools.file_operations import (
     ShellFileOperations,
@@ -450,31 +450,29 @@ def _get_lliam_config_resolved() -> str | None:
 def _check_sensitive_path(filepath: str, task_id: str = "default") -> str | None:
     """Return an error message if the path targets a sensitive system location."""
     block_error = None
+    canonical: set[str] = set()
     try:
         # Preserve the supplied basename as well as the resolved target: a
         # .env symlink to an ordinary filename is still an environment file.
-        block_error = get_write_block_error(
-            _expand_tilde(filepath), cwd=str(_resolve_base_dir(task_id)),
-        )
+        base = str(_resolve_base_dir(task_id))
+        block_error = get_write_block_error(_expand_tilde(filepath), cwd=base)
+        canonical = macos_canonical_paths(os.path.join(base, _expand_tilde(filepath)))
         resolved = str(_resolve_path_for_task(filepath, task_id))
     except (OSError, ValueError):
         resolved = filepath
-    normalized = os.path.normpath(_expand_tilde(filepath))
+    targets = {resolved, os.path.normpath(_expand_tilde(filepath)), *canonical}
     _err = (
         f"Refusing to write to sensitive system path: {filepath}\n"
         "Use the terminal tool with sudo if you need to modify system files."
     )
-    for prefix in _SENSITIVE_PATH_PREFIXES:
-        if resolved.startswith(prefix) or normalized.startswith(prefix):
-            return _err
-    if resolved in _SENSITIVE_EXACT_PATHS or normalized in _SENSITIVE_EXACT_PATHS:
+    if targets & _SENSITIVE_EXACT_PATHS or any(t.startswith(_SENSITIVE_PATH_PREFIXES) for t in targets):
         return _err
     # Prevent agents from modifying the Lliam-GOV config file directly.
     # approvals.mode and other security settings live here; a malicious or
     # prompt-injected agent could silently disable exec approval by writing to
     # this file.
     lliam_config = _get_lliam_config_resolved()
-    if lliam_config and (resolved == lliam_config or normalized == lliam_config):
+    if lliam_config and targets & {lliam_config, *macos_canonical_paths(lliam_config)}:
         return (
             f"Refusing to write to Lliam-GOV config file: {filepath}\n"
             "Agent cannot modify security-sensitive configuration. "
@@ -1589,10 +1587,12 @@ def patch_tool(mode: str = "replace", path: str = None, old_string: str = None,
     if path:
         _paths_to_check.append(path)
     if mode == "patch" and patch:
-        import re as _re
+        from tools.patch_parser import parse_v4a_patch
         from tools.path_security import has_traversal_component
-        for _m in _re.finditer(r'^\*\*\*\s+(?:Update|Add|Delete)\s+File:\s*(.+)$', patch, _re.MULTILINE):
-            v4a_path = _m.group(1).strip()
+        # The parser that will run the patch names the paths, so none is missed.
+        # It is parsed again, and any error reported, when the patch is applied.
+        _operations, _ = parse_v4a_patch(patch)
+        for v4a_path in filter(None, (p for op in _operations for p in (op.file_path, op.new_path))):
             # V4A path headers come from patch CONTENT, not the explicit
             # ``path=`` arg — so they're more attacker-influenceable (skill
             # content, web extract, prompt injection). Reject ``..`` traversal
@@ -1605,7 +1605,7 @@ def patch_tool(mode: str = "replace", path: str = None, old_string: str = None,
                 return tool_error(
                     f"V4A patch header contains '..' traversal: {v4a_path!r}. "
                     "Use the agent's cwd-relative path (no '..') or an absolute "
-                    "path in '*** Update File:' / '*** Add File:' / '*** Delete File:' headers."
+                    "path in '*** Update File:' / '*** Add File:' / '*** Delete File:' / '*** Move File:' headers."
                 )
             _paths_to_check.append(v4a_path)
     for _p in _paths_to_check:

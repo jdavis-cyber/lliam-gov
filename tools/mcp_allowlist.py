@@ -146,6 +146,12 @@ def _approved_entry(policy: Dict[str, Any], name: str) -> Optional[Dict[str, Any
     return None
 
 
+def approved_tools(name: str) -> List[str]:
+    """Tools the allowlist approves for ``name``; empty when it is not listed."""
+    entry = _approved_entry(_load_policy(), name) or {}
+    return [str(t).strip() for t in ((entry.get("scope") or {}).get("include") or [])]
+
+
 def _has_ioc(command: str, args: Any) -> Optional[str]:
     blob = " ".join([str(command or "")] + [str(a) for a in (args or [])])
     for rx in _IOC_PATTERNS:

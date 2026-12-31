@@ -1048,15 +1048,11 @@ Instead of the in-app setting, you can point the desktop at a backend with an en
 - **Signed out on every restart** — set `HERMES_DASHBOARD_BASIC_AUTH_SECRET` to a stable value; otherwise the signing key is regenerated per boot.
 - **Connection refused / times out** — the backend bound to `127.0.0.1` (the default) instead of a reachable address, or a firewall/VPN is blocking the port. Bind to `0.0.0.0` or the tailscale IP and open the port to your trusted network.
 
-## CORS
+## Cross-origin access
 
-The web server restricts CORS to localhost origins only:
+The dashboard sends no CORS headers, so only its own pages can read it. WebSocket connections from another web page are refused, including pages on other `localhost` ports. An SSH tunnel on a different local port still works, because the browser sees one address for the page and the connection.
 
-- `http://localhost:9119` / `http://127.0.0.1:9119` (production)
-- `http://localhost:3000` / `http://127.0.0.1:3000`
-- `http://localhost:5173` / `http://127.0.0.1:5173` (Vite dev server)
-
-If you run the server on a custom port, that origin is added automatically.
+The Vite dev server below proxies `/api`, so it needs no exception.
 
 ## Development
 

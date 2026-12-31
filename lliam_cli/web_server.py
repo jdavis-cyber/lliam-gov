@@ -79,7 +79,6 @@ try:
         FastAPI, File, Form, HTTPException, Request, UploadFile,
         WebSocket, WebSocketDisconnect,
     )
-    from fastapi.middleware.cors import CORSMiddleware
     from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
     from fastapi.staticfiles import StaticFiles
     from pydantic import BaseModel
@@ -94,7 +93,6 @@ except ImportError:
             FastAPI, File, Form, HTTPException, Request, UploadFile,
             WebSocket, WebSocketDisconnect,
         )
-        from fastapi.middleware.cors import CORSMiddleware
         from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
         from fastapi.staticfiles import StaticFiles
         from pydantic import BaseModel
@@ -242,16 +240,9 @@ _reveal_timestamps: List[float] = []
 _REVEAL_MAX_PER_WINDOW = 5
 _REVEAL_WINDOW_SECONDS = 30
 
-# CORS: restrict to localhost origins only.  The web UI is intended to run
-# locally; binding to 0.0.0.0 with allow_origins=["*"] would let any website
-# read/modify config and secrets.
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$",
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+# No CORS middleware: the dashboard serves its own UI, so nothing else needs to
+# read it. index.html carries the session token, and allowing other localhost
+# ports let any local web page take it (CVE-2026-140425).
 
 # ---------------------------------------------------------------------------
 # Endpoints that do NOT require the session token.  Everything else under
@@ -7000,7 +6991,7 @@ async def list_mcp_servers(profile: Optional[str] = None):
 
 @app.post("/api/mcp/servers")
 async def add_mcp_server(body: MCPServerCreate, profile: Optional[str] = None):
-    from lliam_cli.mcp_config import _get_mcp_servers, _save_mcp_server
+    from lliam_cli.mcp_config import _get_mcp_servers, _save_mcp_server, mcp_install_denial
 
     name = (body.name or "").strip()
     if not name:
@@ -7029,6 +7020,9 @@ async def add_mcp_server(body: MCPServerCreate, profile: Optional[str] = None):
 
     try:
         with _profile_scope(body.profile or profile):
+            denial = mcp_install_denial(name, server_config)
+            if denial:
+                raise HTTPException(status_code=403, detail=denial)
             if not _save_mcp_server(name, server_config):
                 raise HTTPException(
                     status_code=400,
@@ -7222,11 +7216,14 @@ async def install_mcp_catalog_entry(body: MCPCatalogInstall, profile: Optional[s
     if entry is None:
         raise HTTPException(status_code=404, detail=f"No catalog entry '{name}'")
 
-    # Persist any supplied env vars first (catalog entries declare which names
-    # they need; we only write the ones the user provided).
+    # Reject before saving credentials or scheduling a background CLI install.
     effective_profile = body.profile or profile
-    if body.env:
-        with _profile_scope(effective_profile):
+    with _profile_scope(effective_profile):
+        try:
+            mcp_catalog.check_install_allowed(entry)
+        except mcp_catalog.CatalogError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        if body.env:
             for k, v in body.env.items():
                 if v:
                     save_env_value(k, v)
@@ -8375,6 +8372,7 @@ def _write_profile_mcp_servers(profile_dir: Path, servers: List["MCPServerCreate
     Returns the number of servers written.
     """
     from lliam_constants import set_lliam_home_override, reset_lliam_home_override
+    from lliam_cli.mcp_config import mcp_install_denial
     from lliam_cli.mcp_security import validate_mcp_server_entry
 
     written = 0
@@ -8404,6 +8402,10 @@ def _write_profile_mcp_servers(profile_dir: Path, servers: List["MCPServerCreate
             issues = validate_mcp_server_entry(name, entry)
             if issues:
                 _log.warning("Profile-create: skipping MCP server '%s': %s", name, "; ".join(issues))
+                continue
+            denial = mcp_install_denial(name, entry)
+            if denial:
+                _log.warning("Profile-create: skipping MCP server '%s': %s", name, denial)
                 continue
             mcp[name] = entry
             written += 1
@@ -9755,6 +9757,15 @@ def _ws_client_is_allowed(ws: "WebSocket") -> bool:
     return client_host in _LOOPBACK_HOSTS
 
 
+def _port_of(url: str) -> Optional[int]:
+    """Explicit or default port of an http(s) URL; None when it is malformed."""
+    parsed = urllib.parse.urlparse(url)
+    try:
+        return parsed.port or (443 if parsed.scheme == "https" else 80)
+    except ValueError:
+        return None
+
+
 def _ws_host_origin_reason(ws: "WebSocket") -> Optional[str]:
     """Return a Host/Origin rejection reason, or None when allowed.
 
@@ -9784,7 +9795,21 @@ def _ws_host_origin_reason(ws: "WebSocket") -> Optional[str]:
     if not parsed.netloc:
         return f"origin_mismatch origin={origin} bound={bound_host}"
 
+    if origin == os.environ.get("LLIAM_DESKTOP_DEV_SERVER", "").rstrip("/"):
+        # `npm run dev` in apps/desktop: Electron names its own renderer.
+        return None
+
     if not _is_accepted_host(parsed.netloc, bound_host):
+        return f"origin_mismatch origin={origin} bound={bound_host}"
+
+    # Another port on this host is a different application (CVE-2026-140425).
+    # Compare with the Host header, not the bound port, so an SSH tunnel on a
+    # different local port still works. A wildcard bind may sit behind a proxy
+    # that rewrites Host, and always requires sign-in.
+    if bound_host not in {"0.0.0.0", "::"} and (
+        _port_of(origin) is None
+        or _port_of(origin) != _port_of(f"{parsed.scheme}://{host_header}")
+    ):
         return f"origin_mismatch origin={origin} bound={bound_host}"
     return None
 

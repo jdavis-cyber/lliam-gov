@@ -51,18 +51,19 @@ Lliam-GOV will discover the MCP server's tools and use them like any other tool.
 
 Lliam-GOV ships a curated catalog of MCP servers that Nous staff has reviewed
 and merged. They're disabled by default — install only what you actually
-want.
+want. When MCP allowlist enforcement is active, the server identity and tool
+scope must pass policy before installation begins.
 
 ```bash
 lliam-gov mcp                # interactive picker (default)
 lliam-gov mcp catalog        # plain-text list, scriptable
-lliam-gov mcp install n8n    # install a catalog entry by name
+lliam-gov mcp install linear    # install a catalog entry by name
 ```
 
 The picker shows each entry with its current status:
 
 ```
-n8n          available              Manage and inspect n8n workflows from Lliam-GOV
+unreal-engine  available            Drive the Unreal Engine 5.8 editor over its local MCP server.
 linear       enabled                Linear issue/project management (remote OAuth)
 github       installed (disabled)   GitHub repo + PR tools
 ```

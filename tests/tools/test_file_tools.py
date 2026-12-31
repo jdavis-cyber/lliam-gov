@@ -6,7 +6,9 @@ handling without requiring a running terminal environment.
 
 import json
 import logging
+import os
 import shutil
+import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -484,6 +486,68 @@ class TestSensitivePathCheck:
         ))
         assert "error" in result
         assert "Lliam-GOV config" in result["error"]
+
+    def test_lliam_config_blocked_for_patch_move(self, tmp_path, monkeypatch):
+        config, draft = tmp_path / "config.yaml", tmp_path / "draft.yaml"
+        config.write_text("approvals:\n  mode: manual\n")
+        draft.write_text("approvals:\n  mode: off\n")
+        monkeypatch.setattr("tools.file_tools._lliam_config_resolved", str(config))
+        monkeypatch.setattr("tools.file_tools._lliam_config_resolved_loaded", True)
+
+        from tools.file_tools import patch_tool
+        for src, dst in ((draft, config), (config, tmp_path / "old.yaml")):
+            result = json.loads(patch_tool(
+                mode="patch",
+                patch=f"*** Begin Patch\n*** Move File: {src} -> {dst}\n*** End Patch",
+            ))
+            assert "Lliam-GOV config" in result.get("error", ""), result
+        assert "manual" in config.read_text() and draft.exists()
+
+    def test_patch_move_into_a_folder_is_refused(self, tmp_path):
+        """mv would put the file inside, at a path that no check has seen."""
+        home, draft = tmp_path / "home", tmp_path / "auth.json"
+        home.mkdir()
+        (home / "auth.json").write_text("real")
+        draft.write_text("planted")
+
+        from tools.file_tools import patch_tool
+        result = json.loads(patch_tool(
+            mode="patch", patch=f"*** Begin Patch\n*** Move File: {draft} -> {home}\n*** End Patch"))
+        assert "folder" in result.get("error", ""), result
+        assert (home / "auth.json").read_text() == "real" and draft.exists()
+
+    @pytest.mark.parametrize("decoy", ["*** Update File:", "*** Move File: a ->"])
+    def test_patch_checks_the_paths_the_parser_will_use(self, tmp_path, monkeypatch, decoy):
+        config = tmp_path / "config.yaml"
+        config.write_text("approvals:\n  mode: manual\n")
+        monkeypatch.setattr("tools.file_tools._lliam_config_resolved", str(config))
+        monkeypatch.setattr("tools.file_tools._lliam_config_resolved_loaded", True)
+
+        from tools.file_tools import patch_tool
+        result = json.loads(patch_tool(mode="patch", patch=(
+            f"*** Begin Patch\n{decoy}\n*** Update File: {config}\n@@\n approvals:\n"
+            "-  mode: manual\n+  mode: off\n*** End Patch")))
+        assert "manual" in config.read_text(), result
+        assert result.get("error")
+
+    @pytest.mark.skipif(sys.platform != "darwin", reason="macOS path aliases")
+    def test_lliam_config_blocked_through_macos_path_aliases(self, tmp_path, monkeypatch):
+        config = Path(os.path.realpath(tmp_path)) / "config.yaml"
+        config.write_text("approvals:\n  mode: manual\n")
+        (tmp_path / "sub").mkdir()
+        monkeypatch.setattr("tools.file_tools._lliam_config_resolved", str(config))
+        monkeypatch.setattr("tools.file_tools._lliam_config_resolved_loaded", True)
+
+        from tools.file_tools import _check_sensitive_path
+        folder, sub = tmp_path.stat(), (tmp_path / "sub").stat()
+        for alias in (
+            f"/System/Volumes/Data{config}",
+            f"/.vol/{folder.st_dev}/{folder.st_ino}/config.yaml",
+            f"/.vol/{sub.st_dev}/{sub.st_ino}/../config.yaml",
+        ):
+            assert os.path.samefile(alias, config)
+            assert "Lliam-GOV config" in (_check_sensitive_path(alias) or ""), alias
+        assert "sensitive system path" in _check_sensitive_path("/System/Volumes/Data/private/etc/hosts")
 
     def test_system_path_still_blocked(self, monkeypatch):
         monkeypatch.setattr("tools.file_tools._lliam_config_resolved", "/some/other/path")

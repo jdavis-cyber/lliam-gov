@@ -9,6 +9,7 @@ before checking names, so case variants of the examples remain allowed.
 from __future__ import annotations
 
 import os
+import sys
 import unicodedata
 from lliam_cli.env_compat import getenv_compat
 from pathlib import Path
@@ -54,10 +55,6 @@ def build_write_denied_paths(home: str) -> set[str]:
             # Top-level Anthropic PKCE credential store remains sensitive even
             # when a profile is active; default/non-profile sessions still read it.
             str(lliam_root / ".anthropic_oauth.json"),
-            # LG-IR-01: the durable kill-switch state (agent/killswitch.py) —
-            # the halted agent must not be able to release its own halt.
-            str(lliam_root / "killswitch.state"),
-            str(lliam_home / "killswitch.state"),
             os.path.join(home, ".netrc"),
             os.path.join(home, ".pgpass"),
             os.path.join(home, ".npmrc"),
@@ -108,16 +105,32 @@ def get_safe_write_roots() -> set[str]:
 
 
 def get_write_block_error(path: str, *, cwd: str) -> Optional[str]:
-    """Return the denial reason, anchoring relative paths at the operation's cwd.
+    """Return why this write is refused: a protected file, or outside the safe roots."""
+    error = get_protected_write_error(path, cwd=cwd)
+    if error:
+        return error
+    resolved = os.path.realpath(os.path.join(cwd, os.path.expanduser(str(path))))
+    roots = get_safe_write_roots()
+    if roots and not any(resolved == root or resolved.startswith(root + os.sep) for root in roots):
+        return f"Write denied: '{path}' is a protected system/credential file."
+    return None
 
-    Check both the supplied name and the real target, including dangling
-    symlinks used to create files. Environment-file denials have no override.
+
+def get_protected_write_error(path: str, *, cwd: str) -> Optional[str]:
+    """Return the denial reason for a protected file, whatever the safe roots are.
+
+    Relative paths are anchored at the operation's cwd. Check both the supplied
+    name and the real target, including dangling symlinks used to create files.
+    Environment-file denials have no override.
     """
     expanded = os.path.join(cwd, os.path.expanduser(str(path)))
     resolved = os.path.realpath(expanded)
+    canonical = macos_canonical_paths(expanded)
+    if any(candidate.casefold().startswith("/.vol/") for candidate in canonical):
+        return f"Write denied: the real location of '{path}' can't be read; use its ordinary path."
     if any(
         is_project_env_basename(os.path.basename(candidate))
-        for candidate in (expanded, resolved)
+        for candidate in (expanded, resolved, *canonical)
     ):
         return (
             f"Write denied: {path} is a protected environment file "
@@ -126,83 +139,32 @@ def get_write_block_error(path: str, *, cwd: str) -> Optional[str]:
     home = os.path.realpath(os.path.expanduser("~"))
     denied = f"Write denied: '{path}' is a protected system/credential file."
 
-    if resolved in build_write_denied_paths(home):
+    policy_files, policy_folders = _configured_policy_paths()
+    denied_paths = build_write_denied_paths(home) | policy_files
+    prefixes = build_write_denied_prefixes(home) + policy_folders
+    bases = _store_bases()
+    known = {home, *denied_paths, *prefixes, *bases, *_area_roots(bases, _PROTECTED_AREAS + _SKILL_STORE_AREAS)}
+    targets = {resolved, *canonical, os.path.abspath(expanded)}
+    for spelling in (resolved, *canonical):
+        targets |= _other_spellings(spelling, known)
+    if targets & denied_paths or any(t.startswith(p) for t in targets for p in prefixes):
         return denied
-    for prefix in build_write_denied_prefixes(home):
-        if resolved.startswith(prefix):
-            return denied
+    # Case-folded for the reason _in_home_area gives: the file may not exist yet.
+    folded = {target.casefold() for target in targets}
+    if folded & {name.casefold() for name in policy_files} or any(
+        t.startswith(p.casefold()) for t in folded for p in policy_folders
+    ):
+        return denied
 
-    mcp_tokens_dir_name = "mcp-tokens"
+    if _in_home_area(targets, _PROTECTED_AREAS):
+        return denied
 
-    lliam_dirs = []
-    for base in (_lliam_home_path(), _lliam_root_path()):
-        try:
-            real = os.path.realpath(base)
-            if real not in lliam_dirs:
-                lliam_dirs.append(real)
-        except Exception:
-            continue
-
-    for base_real in lliam_dirs:
-        try:
-            mcp_real = os.path.realpath(os.path.join(base_real, mcp_tokens_dir_name))
-            if resolved == mcp_real or resolved.startswith(mcp_real + os.sep):
-                return denied
-        except Exception:
-            pass
-        try:
-            pairing_real = os.path.realpath(os.path.join(base_real, "pairing"))
-            if resolved == pairing_real or resolved.startswith(pairing_real + os.sep):
-                return denied
-        except Exception:
-            pass
-        try:
-            # LG-AU-07: the governance audit ledger (and the other home logs)
-            # must be unreachable by the agent's own write tools — the subject
-            # of the audit cannot rewrite its own record. Additive deny; no
-            # legitimate agent workflow writes into the home logs directory
-            # (system loggers write directly, not through file tools).
-            # Compared case-insensitively: on the default macOS APFS (case-
-            # insensitive, case-preserving) "<home>/Logs/…" opens the same
-            # inode as "<home>/logs/…" but realpath preserves the caller's
-            # casing, so a case-sensitive prefix check is bypassable. Over-
-            # denying a genuinely distinct "Logs" dir on case-sensitive
-            # filesystems is an acceptable trade for this path.
-            logs_real = os.path.realpath(os.path.join(base_real, "logs")).casefold()
-            resolved_cf = resolved.casefold()
-            if resolved_cf == logs_real or resolved_cf.startswith(logs_real + os.sep):
-                return denied
-        except Exception:
-            pass
-        try:
-            # LG-DP-08 (P2.4): the at-rest encryption key store lives at
-            # <lliam_home>/keys and must be unreachable by the agent's own
-            # write tools — the key that protects CUI at rest cannot be
-            # rewritten by the subject it protects. Additive deny; case-folded
-            # for the same APFS reason as the logs entry above.
-            keys_real = os.path.realpath(os.path.join(base_real, "keys")).casefold()
-            resolved_cf = resolved.casefold()
-            if resolved_cf == keys_real or resolved_cf.startswith(keys_real + os.sep):
-                return denied
-        except Exception:
-            pass
-
-    if _in_skill_store((resolved, os.path.abspath(expanded))):
+    if _in_home_area(targets, _SKILL_STORE_AREAS):
         return (
             f"Write denied: '{path}' is in the skill library or the "
             "pending-approval store. Propose skill changes with "
             "skill_manage; they apply after operator approval."
         )
-
-    safe_roots = get_safe_write_roots()
-    if safe_roots:
-        allowed = False
-        for safe_root in safe_roots:
-            if resolved == safe_root or resolved.startswith(safe_root + os.sep):
-                allowed = True
-                break
-        if not allowed:
-            return denied
 
     return None
 
@@ -210,6 +172,123 @@ def get_write_block_error(path: str, *, cwd: str) -> Optional[str]:
 # AI-1183 (DEF-021): skills and pending approvals change only through
 # skill_manage staging plus operator approval, in every profile.
 _SKILL_STORE_AREAS = ("skills", "pending")
+
+# Credentials of every profile (CVE-2026-82020). keys/ is the at-rest encryption
+# key store (LG-DP-08): the subject it protects must not rewrite it. logs/ holds
+# the governance audit ledger (LG-AU-07): the subject of the audit must not
+# rewrite its own record; system loggers write there directly, not through tools.
+# killswitch.state (LG-IR-01): the halted agent must not release its own halt.
+_PROTECTED_AREAS = ("auth.json", "auth/google_oauth.json", ".anthropic_oauth.json",
+                    "mcp-tokens", "pairing", "keys", "logs", "killswitch.state",
+                    # The strict policy files. They are read from here before the
+                    # installed copy, so writing one would approve anything (KGS-1141).
+                    "policy", "provider-allowlist.yaml", "mcp-allowlist.yaml", "egress-allowlist.yaml",
+                    "model-cards.yaml", "model_manifest.yaml")
+
+
+def _configured_policy_paths() -> tuple[set[str], list[str]]:
+    """Policy files the configuration names, and policy folders outside the home."""
+    def mapping(value) -> dict:
+        return value if isinstance(value, dict) else {}
+
+    try:
+        from lliam_cli.config import load_config
+        security = mapping(load_config().get("security"))
+    except Exception:
+        security = {}
+    install = Path(__file__).resolve().parent.parent
+    overlay = getenv_compat("CONFIG")
+    names = [getenv_compat("SKILL_POLICY"), getenv_compat("INPUT_POLICY"), overlay]
+    names += [security.get(key) for key in (
+        "provider_allowlist_path", "mcp_allowlist_path", "model_cards_path", "model_manifest_path")]
+    names += [mapping(security.get(key)).get("policy_path") for key in ("egress", "tool_risk_policy")]
+    files, folders = set(), [os.path.realpath(install / "policy") + os.sep]
+    for name in names:
+        if not name or not str(name).strip():
+            continue
+        try:
+            path = Path(str(name).strip()).expanduser()
+            files |= {os.path.realpath(base / path) for base in (_lliam_home_path(), install)}
+            if name == overlay:
+                folders.append(os.path.realpath(path.parent / "policy") + os.sep)
+        except (OSError, RuntimeError, ValueError):
+            continue  # an unusable name protects nothing, and must not unprotect the rest
+    return files, folders
+
+
+def macos_canonical_paths(path: str) -> set[str]:
+    """Where macOS says an absolute ``path`` leads; empty on other systems.
+
+    The path is asked about both as given and after realpath(). realpath() reads
+    ``..`` after /.vol/<device>/<inode> as text, while the kernel goes to the real
+    parent folder. Only realpath() follows a symlink whose target doesn't exist.
+    """
+    if sys.platform != "darwin":
+        return set()
+    return {os.path.normpath(_macos_canonical(p)) for p in (path, os.path.realpath(path))}
+
+
+def _macos_canonical(path: str) -> str:
+    """The path macOS itself reports for ``path``.
+
+    realpath() leaves /System/Volumes/Data/..., /.vol/<device>/<inode>, another
+    letter case and another Unicode form as they are. A part that does not exist
+    yet keeps its spelling.
+    """
+    import fcntl
+    import stat
+
+    current, rest = path, ""
+    while True:
+        try:
+            # Opening a pipe or terminal affects the program using it, so those keep
+            # their name under the real folder. O_EVTONLY (0x8000) asks for no read access.
+            mode = os.stat(current).st_mode
+            if not (stat.S_ISREG(mode) or stat.S_ISDIR(mode)):
+                raise OSError("not a file or folder")
+            fd = os.open(current, 0x8000 | os.O_NONBLOCK | os.O_NOCTTY)
+        except (OSError, ValueError):
+            parent, name = os.path.split(current)
+            if parent == current:
+                return path
+            current, rest = parent, os.path.join(name, rest) if rest else name
+            continue
+        try:
+            found = os.fsdecode(fcntl.fcntl(fd, fcntl.F_GETPATH, bytes(1024)).split(b"\0", 1)[0])
+        except OSError:
+            return path
+        finally:
+            os.close(fd)
+        return os.path.join(found, rest) if rest else found
+
+
+def _other_spellings(resolved: str, known: set[str]) -> set[str]:
+    """``resolved`` as it reads from each known path that is the same file or a folder above it.
+
+    Finds a hard link to a known file, and a known path that is itself spelled
+    differently from the one on disk. A hard link to a file inside a known folder
+    is not found.
+    """
+    by_identity: dict[tuple[int, int], list[str]] = {}
+    for path in known:
+        try:
+            info = os.stat(path)
+        except (OSError, ValueError):
+            continue
+        by_identity.setdefault((info.st_dev, info.st_ino), []).append(path)
+    spellings: set[str] = set()
+    current, rest = resolved, ""
+    while True:
+        try:
+            info = os.stat(current)
+            for path in by_identity.get((info.st_dev, info.st_ino), ()):
+                spellings.add(os.path.join(path, rest) if rest else path)
+        except (OSError, ValueError):
+            pass
+        parent, name = os.path.split(current)
+        if parent == current:
+            return spellings
+        current, rest = parent, os.path.join(name, rest) if rest else name
 
 
 def _store_bases() -> set[str]:
@@ -223,10 +302,10 @@ def _store_bases() -> set[str]:
     return bases
 
 
-def _skill_store_roots(bases: set[str]) -> list[str]:
-    """Case-folded skill and pending-approval store roots, for every profile.
+def _area_roots(bases: set[str], areas: tuple[str, ...]) -> set[str]:
+    """Paths of these home areas, for every profile.
 
-    Each store is listed by its literal path and by its realpath, so a store
+    Each area is listed by its literal path and by its realpath, so a store
     that is a symlink to a directory outside the home is still protected
     (Codex P1 on #143): the incoming target is already resolved.
     """
@@ -239,28 +318,33 @@ def _skill_store_roots(bases: set[str]) -> list[str]:
             continue
     roots: set[str] = set()
     for home in homes:
-        for area in _SKILL_STORE_AREAS:
+        for area in areas:
             store = os.path.join(home, area)
-            roots.add(os.path.abspath(store).casefold())
+            roots.add(os.path.abspath(store))
             try:
-                roots.add(os.path.realpath(store).casefold())
+                roots.add(os.path.realpath(store))
             except (OSError, ValueError):
                 pass
-    return sorted(roots)
+    return roots
 
 
-def _in_skill_store(candidates) -> bool:
-    """True when any candidate path is in a skill or pending-approval store.
+def _in_home_area(candidates, areas: tuple[str, ...]) -> bool:
+    """True when any candidate path is one of these home areas or inside one.
 
-    Also matches <base>/profiles/<name>/{skills,pending} for profiles that
-    do not exist yet. Case-folded for the APFS reason above."""
+    Also matches <base>/profiles/<name>/<area> for profiles that
+    do not exist yet. Case-folded because the default macOS file system opens
+    the same file under any casing, while realpath keeps the caller's."""
     bases = _store_bases()
-    roots = _skill_store_roots(bases)
+    roots = {root.casefold() for root in _area_roots(bases, areas)}
+    names = [tuple(area.split("/")) for area in areas]
+    # The profiles folder may itself be a link to somewhere else.
+    parents = [(base, False) for base in bases]
+    parents += [(os.path.realpath(os.path.join(base, "profiles")), True) for base in bases]
     for candidate in candidates:
         folded = candidate.casefold()
         if any(folded == root or folded.startswith(root + os.sep) for root in roots):
             return True
-        for base in bases:
+        for base, holds_profiles in parents:
             try:
                 rel = os.path.relpath(folded, base.casefold())
             except ValueError:  # different drive on Windows
@@ -268,10 +352,11 @@ def _in_skill_store(candidates) -> bool:
             parts = Path(rel).parts
             if not parts or parts[0] == os.pardir:
                 continue
-            if parts[0] in _SKILL_STORE_AREAS or (
-                len(parts) >= 3 and parts[0] == "profiles"
-                and parts[2] in _SKILL_STORE_AREAS
-            ):
+            if holds_profiles:
+                in_home = parts[1:]
+            else:
+                in_home = parts[2:] if parts[0] == "profiles" else parts
+            if any(in_home[:len(name)] == name for name in names):
                 return True
     return False
 

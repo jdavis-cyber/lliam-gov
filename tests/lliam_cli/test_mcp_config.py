@@ -180,6 +180,52 @@ class TestMcpRemove:
 # ---------------------------------------------------------------------------
 
 class TestMcpAdd:
+    def test_denied_add_cannot_launch_package_runner(self, monkeypatch, capsys):
+        """Discovery must not download an unapproved package or offer to save it."""
+        from unittest.mock import patch
+        from lliam_cli import mcp_config
+        from tools import mcp_allowlist
+
+        monkeypatch.setattr(mcp_allowlist, "mcp_enforcement_enabled", lambda: True)
+        monkeypatch.setattr(mcp_allowlist, "_load_policy", lambda: {})
+        monkeypatch.setattr(mcp_config, "_confirm", lambda *a, **kw: False)
+        with patch.object(mcp_config, "_probe_single_server", return_value=[]) as probe:
+            mcp_config.cmd_mcp_add(_make_args(mcp_command="npx", args=["-y", "demo"]))
+            probe.assert_not_called()
+        assert "allowlist" in capsys.readouterr().out
+        assert "test-server" not in mcp_config._get_mcp_servers()
+
+    def test_denied_add_saves_no_key(self, monkeypatch, capsys):
+        from lliam_cli import mcp_config
+        from tools import mcp_allowlist
+
+        monkeypatch.setattr(mcp_allowlist, "mcp_enforcement_enabled", lambda: True)
+        monkeypatch.setattr(mcp_allowlist, "_load_policy", lambda: {})
+        monkeypatch.setattr(mcp_config, "_confirm", lambda *a, **kw: True)
+        monkeypatch.setattr(mcp_config, "_prompt", lambda *a, **kw: "sk-test")
+        monkeypatch.setattr(mcp_config, "save_env_value", lambda *a: pytest.fail("key saved"))
+        mcp_config.cmd_mcp_add(_make_args(url="https://mcp.example.com"))
+        assert "allowlist" in capsys.readouterr().out
+
+    def test_approved_add_saves_only_the_approved_tools(self, monkeypatch, capsys):
+        """Strict mode must still accept an approved server, within its scope."""
+        from lliam_cli import mcp_config
+        from tools import mcp_allowlist
+
+        policy = {"approved_servers": [{
+            "name": "test-server", "command": "uvx", "args": ["demo"],
+            "scope": {"include": ["read", "search"]},
+        }]}
+        monkeypatch.setattr(mcp_allowlist, "mcp_enforcement_enabled", lambda: True)
+        monkeypatch.setattr(mcp_allowlist, "_load_policy", lambda: policy)
+        monkeypatch.setattr(mcp_config, "_probe_single_server",
+                            lambda *a, **kw: [("read", ""), ("delete", ""), ("search", "")])
+        monkeypatch.setattr("builtins.input", lambda *a: "y")
+        mcp_config.cmd_mcp_add(_make_args(mcp_command="uvx", args=["demo"]))
+        saved = mcp_config._get_mcp_servers()["test-server"]
+        assert saved["tools"]["include"] == ["read", "search"]
+        assert mcp_allowlist.check_mcp_server("test-server", saved).allowed
+
     def test_add_no_transport(self, capsys):
         """Must specify --url or --command."""
         from lliam_cli.mcp_config import cmd_mcp_add
@@ -849,3 +895,42 @@ class TestMcpReauth:
         cmd_mcp_reauth(_make_args(name="ghost", all=False))
         out = capsys.readouterr().out
         assert "not found" in out
+
+
+class TestConfigureWithAllowlist:
+    @pytest.mark.parametrize("saved,chosen,expected", [
+        (None, {0, 1}, ["read", "search"]),               # all approved tools
+        (["read", "delete"], {0}, ["read"]),              # repairs a list the runtime refuses
+        (["read"], {0, 1}, ["read", "search"]),
+    ])
+    def test_saves_only_what_the_runtime_accepts(self, monkeypatch, saved, chosen, expected):
+        import sys
+        from lliam_cli import mcp_config
+        from tools import mcp_allowlist, mcp_tool
+
+        entry = {"command": "uvx", "args": ["demo"]}
+        policy = {"approved_servers": [{
+            "name": "demo", **entry, "scope": {"include": ["read", "search"]}}]}
+        mcp_config._save_mcp_server("demo", {**entry, **({"tools": {"include": saved}} if saved else {})})
+        monkeypatch.setattr(mcp_allowlist, "mcp_enforcement_enabled", lambda: True)
+        monkeypatch.setattr(mcp_allowlist, "_load_policy", lambda: policy)
+        monkeypatch.setattr(sys.stdin, "isatty", lambda: True, raising=False)
+
+        class Server:
+            _tools = [type("T", (), {"name": n, "description": ""}) for n in ("read", "delete", "search")]
+
+            async def shutdown(self):
+                pass
+
+        async def connect(name, config):
+            return Server()
+
+        offered = []
+        monkeypatch.setattr(mcp_tool, "_connect_server", connect)
+        monkeypatch.setattr("lliam_cli.curses_ui.curses_checklist",
+                            lambda title, labels, pre: offered.extend(labels) or chosen)
+        mcp_config.cmd_mcp_configure(_make_args(name="demo"))
+        assert [label.split()[0] for label in offered] == ["read", "search"]
+        server = mcp_config._get_mcp_servers()["demo"]
+        assert server["tools"]["include"] == expected
+        assert mcp_allowlist.check_mcp_server("demo", server).allowed

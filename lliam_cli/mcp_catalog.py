@@ -351,9 +351,7 @@ def is_enabled(name: str) -> bool:
 
 def _install_root() -> Path:
     """Where git-bootstrapped MCPs are cloned. Per-user, profile-aware."""
-    root = get_lliam_home() / "mcp-installs"
-    root.mkdir(parents=True, exist_ok=True)
-    return root
+    return get_lliam_home() / "mcp-installs"
 
 
 def _run_bootstrap(cwd: Path, commands: List[str]) -> None:
@@ -377,6 +375,7 @@ def _do_git_install(entry: CatalogEntry) -> Path:
     assert entry.install is not None and entry.install.type == "git"
     install = entry.install
     dest = _install_root() / entry.name
+    dest.parent.mkdir(parents=True, exist_ok=True)
 
     git = shutil.which("git")
     if not git:
@@ -517,8 +516,22 @@ def _probe_tools(name: str) -> Optional[List[tuple]]:
         return None
 
 
+def _enforced_tools(name: str) -> List[str]:
+    """Tools an enforced allowlist approves for *name*; empty when there is no cap."""
+    from tools.mcp_allowlist import approved_tools, mcp_enforcement_enabled
+
+    return approved_tools(name) if mcp_enforcement_enabled() else []
+
+
 def _write_tools_include(name: str, include: Optional[List[str]]) -> None:
-    """Persist or clear ``mcp_servers.<name>.tools.include``."""
+    """Persist or clear ``mcp_servers.<name>.tools.include``.
+
+    An enforced allowlist caps the list: the server would not load without one,
+    or with a tool outside it.
+    """
+    approved = _enforced_tools(name)
+    if approved:
+        include = approved if include is None else [t for t in include if t in approved]
     cfg = load_config()
     servers = cfg.setdefault("mcp_servers", {})
     server_entry = servers.get(name) or {}
@@ -559,14 +572,21 @@ def _apply_tool_selection(
     print()
     print(color(f"  Probing '{entry.name}' for available tools...", Colors.CYAN))
     probed = _probe_tools(entry.name)
+    approved = _enforced_tools(entry.name)
+    if probed and approved:
+        probed = [t for t in probed if t[0] in approved]
+        if not probed:
+            _write_tools_include(entry.name, [])
+            print(color("  The server offers none of its approved tools.", Colors.YELLOW))
+            return
 
     # Probe failure path
     if probed is None:
-        manifest_default = entry.tools.default_enabled
+        manifest_default = entry.tools.default_enabled or approved
         if manifest_default:
             _write_tools_include(entry.name, manifest_default)
             print(color(
-                f"  Couldn\'t probe server. Applied manifest default "
+                f"  Couldn\'t probe server. Applied the default "
                 f"({len(manifest_default)} tools). "
                 f"Run `lliam-gov mcp configure {entry.name}` after the server "
                 "is reachable to refine.",
@@ -644,7 +664,7 @@ def _apply_tool_selection(
         ))
         return
 
-    if len(chosen_indices) == len(probed):
+    if len(chosen_indices) == len(probed) and not approved:
         # Everything selected — clear filter for the cleanest config shape.
         # NOTE: this means any tools the server adds later (e.g. a future MCP
         # version) will also be auto-enabled. To pin to the current set,
@@ -666,6 +686,22 @@ def _apply_tool_selection(
     ))
 
 
+def check_install_allowed(entry: CatalogEntry) -> None:
+    """Raise CatalogError before installation if the proposed server violates policy."""
+    from lliam_cli.mcp_config import mcp_install_denial
+
+    dest = _install_root() / entry.name if entry.install else None
+    config = _build_server_config(entry, dest)
+    include = _read_prior_tool_selection(entry.name)
+    if include is None:
+        include = entry.tools.default_enabled
+    if include is not None:
+        config["tools"] = {"include": include}
+    denial = mcp_install_denial(entry.name, config)
+    if denial:
+        raise CatalogError(denial)
+
+
 def install_entry(entry: CatalogEntry, *, enable: bool = True) -> None:
     """Install a catalog entry end-to-end.
 
@@ -683,6 +719,7 @@ def install_entry(entry: CatalogEntry, *, enable: bool = True) -> None:
            ``tools.default_enabled`` or all-on.
         6. Print post_install notes.
     """
+    check_install_allowed(entry)
     print()
     print(color(f"  Installing MCP '{entry.name}'", Colors.CYAN + Colors.BOLD))
     if entry.description:
