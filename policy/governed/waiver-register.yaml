@@ -18,7 +18,6 @@
 
 schema: lg-gv/1
 owner_role: caio
-classification: CUI//SP-PRIV   # template — mark per instance
 recertification: annual
 
 # Capabilities that can NEVER be waived (mandatory deny, LG-SC-01 / LG-HO-03):

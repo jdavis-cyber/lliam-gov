@@ -24,15 +24,13 @@ A quick search before you build saves your time and keeps the PR queue clean —
 
 - **Search both open *and* merged PRs and issues** for your topic or error symptom — the duplicate-check in the PR template fires at review time, after you've already done the work:
   ```bash
-  gh search issues --repo NousResearch/hermes-agent "<your terms>"
-  gh search prs --repo NousResearch/hermes-agent --state all "<your terms>"
+  gh search issues --repo jdavis-cyber/lliam-gov "<your terms>"
+  gh search prs --repo jdavis-cyber/lliam-gov "<your terms>"
   ```
-  Or use the web UI: [issues](https://github.com/NousResearch/hermes-agent/issues?q=) · [PRs (all states)](https://github.com/NousResearch/hermes-agent/pulls?q=is%3Apr).
+  Or use the web UI: [issues](https://github.com/jdavis-cyber/lliam-gov/issues?q=) · [PRs (all states)](https://github.com/jdavis-cyber/lliam-gov/pulls?q=is%3Apr).
 - **The issue tracker can lag the code.** Many requested features are already implemented in-tree, so also search the source (`search_files`, or your editor's grep) for the capability before proposing it.
 - **If an open PR already addresses it**, consider reviewing or improving that one instead of opening a competing duplicate.
 - **For larger work**, comment on the issue to signal you're working on it, so others don't start the same thing.
-
-Related: #38284 covers the agent-side analog — Lliam-GOV itself checking existing issues and PRs before deep self-troubleshooting. This section is the human-contributor complement.
 
 ---
 
@@ -63,7 +61,7 @@ Bundled skills (in `skills/`) ship with every Lliam-GOV install. They should be 
 
 If your skill is official and useful but not universally needed (e.g., a paid service integration, a heavyweight dependency), put it in **`optional-skills/`** — it ships with the repo but isn't activated by default. Users can discover it via `lliam-gov skills browse` (labeled "official") and install it with `lliam-gov skills install` (no third-party warning, built-in trust).
 
-If your skill is specialized, community-contributed, or niche, it's better suited for a **Skills Hub** — upload it to a skills registry and share it in the [Nous Research Discord](https://discord.gg/NousResearch). Users can install it with `lliam-gov skills install`.
+If your skill is specialized, community-contributed, or niche, it's better suited for a **Skills Hub** — upload it to a skills registry. Users can install it with `lliam-gov skills install`.
 
 ---
 
@@ -93,10 +91,9 @@ The reason is maintenance load, not quality. Every external product absorbed int
 
 Publish these as a **standalone plugin repo** instead:
 
-- Implement the relevant ABC and use the existing plugin discovery path (`~/.lliam/plugins/`, project `.lliam/plugins/`, or a pip entry point) — see [Build a Lliam-GOV Plugin](https://hermes-agent.nousresearch.com/docs/guides/build-a-hermes-plugin)
+- Implement the relevant ABC and use the existing plugin discovery path (`~/.lliam/plugins/`, project `.lliam/plugins/`, or a pip entry point) — see [Build a Lliam-GOV Plugin](website/docs/guides/build-a-lliam-gov-plugin.md)
 - Register lifecycle hooks (`pre_tool_call`, `post_tool_call`, `pre_llm_call`, `post_llm_call`, `on_session_start`, `on_session_end`), tools (`ctx.register_tool`), and CLI subcommands (`ctx.register_cli_command`) through the surface we already expose — no core changes needed
 - If your plugin needs a capability the framework doesn't expose, that's a feature request to **widen the generic plugin surface** (a new hook or `ctx` method) — never special-case your plugin in core
-- Promote it in the [Nous Research Discord](https://discord.gg/NousResearch) `#plugins-skills-and-skins` channel so users can find and install it
 
 A well-built third-party-product plugin can clear automated review and still be closed for this reason — it's a placement decision, not a verdict on the code. PRs that add such a directory under `plugins/` will be closed with a pointer to publish it as its own repo.
 
@@ -111,7 +108,7 @@ A well-built third-party-product plugin can clear automated review and still be 
 | **Git** | With the `git-lfs` extension installed |
 | **Python 3.11+** | uv will install it if missing |
 | **uv** | Fast Python package manager ([install](https://docs.astral.sh/uv/)) |
-| **Node.js 20+** | Optional — needed for browser tools and WhatsApp bridge (matches root `package.json` engines) |
+| **Node.js 20+** | Optional — needed for browser tools (matches root `package.json` engines) |
 
 ### Install with the standard installer
 
@@ -119,13 +116,13 @@ For most contributors, the best development bootstrap is the same path users
 take: run the standard installer, then work inside the repository it cloned.
 The installer creates the Lliam-GOV venv, wires the `lliam-gov` command, stamps the
 install method for `lliam-gov update`, and clones the full git project into
-`$HERMES_HOME/hermes-agent` (usually `~/.lliam/lliam-gov-agent`). That keeps your
+`$HERMES_HOME/hermes-agent` (usually `~/.lliam/hermes-agent`). That keeps your
 development environment on the same layout the CLI, updater, lazy dependency
-installer, gateway, and docs assume.
+installer, and docs assume.
 
 ```bash
-curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash
-cd "${HERMES_HOME:-$HOME/.hermes}/hermes-agent"
+curl -fsSL https://raw.githubusercontent.com/jdavis-cyber/lliam-gov/main/scripts/install.sh | bash
+cd "${HERMES_HOME:-$HOME/.lliam}/hermes-agent"
 
 # Add dev/test extras on top of the standard install.
 uv pip install -e ".[all,dev]"
@@ -151,13 +148,13 @@ packages.
 
 ```bash
 git clone https://github.com/jdavis-cyber/lliam-gov.git
-cd lliam-gov-agent
+cd lliam-gov
 
 # Create venv with Python 3.11
 uv venv venv --python 3.11
 export VIRTUAL_ENV="$(pwd)/venv"
 
-# Install with all extras (messaging, cron, CLI menus, dev tools)
+# Install with all extras (cron, CLI menus, dev tools)
 uv pip install -e ".[all,dev]"
 
 # Optional: browser tools
@@ -211,7 +208,7 @@ lliam-gov-agent/
 ├── run_agent.py              # AIAgent class — core conversation loop, tool dispatch, session persistence
 ├── cli.py                    # LliamCLI class — interactive TUI, prompt_toolkit integration
 ├── model_tools.py            # Tool orchestration (thin layer over tools/registry.py)
-├── toolsets.py               # Tool groupings and presets (lliam-gov-cli, lliam-gov-telegram, etc.)
+├── toolsets.py               # Tool groupings and presets (hermes-cli, hermes-cron, etc.)
 ├── lliam_state.py           # SQLite session database with FTS5 full-text search, session titles
 ├── batch_runner.py           # Parallel batch processing for trajectory generation
 │
@@ -230,7 +227,7 @@ lliam-gov-agent/
 │   ├── auth.py                   # Provider resolution, OAuth, Nous Portal
 │   ├── models.py                 # OpenRouter model selection lists
 │   ├── banner.py                 # Welcome banner, ASCII art
-│   ├── commands.py               # Central slash command registry (CommandDef), autocomplete, gateway helpers
+│   ├── commands.py               # Central slash command registry (CommandDef), autocomplete
 │   ├── callbacks.py              # Interactive callbacks (clarify, sudo, approval)
 │   ├── doctor.py                 # Diagnostics
 │   ├── skills_hub.py             # Skills Hub CLI + /skills slash command
@@ -252,22 +249,14 @@ lliam-gov-agent/
 │       ├── base.py                   # BaseEnvironment ABC
 │       ├── local.py, docker.py, ssh.py, singularity.py, modal.py, daytona.py
 │
-├── gateway/                  # Messaging gateway
-│   ├── run.py                    # GatewayRunner — platform lifecycle, message routing, cron
-│   ├── config.py                 # Platform configuration resolution
-│   ├── session.py                # Session store, context prompts, reset policies
-│   └── platforms/                # Platform adapters
-│       ├── telegram.py, discord_adapter.py, slack.py, whatsapp.py
-│
-├── scripts/                  # Installer and bridge scripts
+├── scripts/                  # Installer and maintenance scripts
 │   ├── install.sh                # Linux/macOS installer
-│   ├── install.ps1               # Windows PowerShell installer
-│   └── whatsapp-bridge/          # Node.js WhatsApp bridge (Baileys)
+│   └── install.ps1               # Windows PowerShell installer
 │
 ├── skills/                   # Bundled skills (copied to ~/.lliam/skills/ on install)
 ├── optional-skills/          # Official optional skills (discoverable via hub, not activated by default)
 ├── tests/                    # Test suite
-├── website/                  # Documentation site (hermes-agent.nousresearch.com)
+├── website/                  # Documentation site source
 │
 ├── cli-config.yaml.example   # Example configuration (copied to ~/.lliam/config.yaml)
 └── AGENTS.md                 # Development guide for AI coding assistants
@@ -283,9 +272,8 @@ lliam-gov-agent/
 | `~/.lliam/skills/` | All active skills (bundled + hub-installed + agent-created) |
 | `~/.lliam/memories/` | Persistent memory (MEMORY.md, USER.md) |
 | `~/.lliam/state.db` | SQLite session database |
-| `~/.lliam/sessions/` | Gateway routing index (`sessions.json`), request-dump breadcrumbs, gateway `*.jsonl` transcripts, and (optionally) per-session JSON snapshots when `sessions.write_json_snapshots: true` is set. The per-session snapshots are off by default; state.db is canonical. |
+| `~/.lliam/sessions/` | Request-dump breadcrumbs and (optionally) per-session JSON snapshots when `sessions.write_json_snapshots: true` is set. The per-session snapshots are off by default; state.db is canonical. |
 | `~/.lliam/cron/` | Scheduled job data |
-| `~/.lliam/whatsapp/session/` | WhatsApp bridge credentials |
 
 ---
 
@@ -542,7 +530,7 @@ prerequisites:
   commands: [curl, jq]            # Advisory CLI checks
 ```
 
-Gateway and messaging sessions never collect secrets in-band; they instruct the user to run `lliam-gov setup` or update `~/.lliam/.env` locally.
+Non-interactive sessions never collect secrets in-band; they instruct the user to run `lliam-gov setup` or update `~/.lliam/.env` locally.
 
 **When to declare required environment variables:**
 - The skill uses an API key or token that should be collected securely at load time
@@ -697,7 +685,7 @@ that touches the OS, assume *any* platform can hit your code path.
 
    If you specifically need the lliam-gov wrapper (it has a stdlib fallback
    for scaffold-phase imports before pip install finishes), use
-   `gateway.status._pid_exists(pid)`. It calls `psutil.pid_exists` first
+   `lliam_cli.process_utils._pid_exists(pid)`. It calls `psutil.pid_exists` first
    and falls back to a hand-rolled `OpenProcess + WaitForSingleObject`
    dance on Windows only when psutil is somehow missing.
 
@@ -713,8 +701,7 @@ that touches the OS, assume *any* platform can hit your code path.
    "-Command", ...])`.
 
    For process enumeration: PowerShell's `Get-CimInstance Win32_Process` is
-   the modern replacement for `wmic process`. See
-   `lliam_cli/gateway.py::_scan_gateway_pids` for the pattern.
+   the modern replacement for `wmic process`.
 
 3. **`termios` and `fcntl` are Unix-only.** Always catch both `ImportError`
    and `NotImplementedError`:
@@ -794,8 +781,6 @@ that touches the OS, assume *any* platform can hit your code path.
     process. `pythonw.exe` is the no-console variant. Combine with
     `CREATE_NO_WINDOW | DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP |
     CREATE_BREAKAWAY_FROM_JOB` in `subprocess.Popen(creationflags=...)`.
-    See `lliam_cli/gateway_windows.py::_spawn_detached` for the reference
-    implementation.
 
 11. **`subprocess.Popen` with `.cmd` or `.bat` shims needs `shutil.which`
     to resolve.** Passing `"agent-browser"` to `Popen` on Windows finds
@@ -832,9 +817,7 @@ that touches the OS, assume *any* platform can hit your code path.
     (["schtasks", "/TR", some_cmd])` → schtasks itself parses `/TR`, AND
     the `some_cmd` string is re-parsed by `cmd.exe` when the task fires.
     Different parsers, different escape rules. Use two separate quoting
-    helpers and never cross them. See `lliam_cli/gateway_windows.py::
-    _quote_cmd_script_arg` and `_quote_schtasks_arg` for the reference
-    pair.
+    helpers and never cross them.
 
 ### Testing cross-platform
 
@@ -886,7 +869,7 @@ After the [litellm supply chain compromise](https://github.com/BerriAI/litellm/i
 | Source type | Required treatment | Rationale |
 |---|---|---|
 | **PyPI package** | `>=floor,<next_major` | PyPI versions are immutable once published, but new versions can be pushed into your range. A `<next_major` ceiling stops a 1.x install from upgrading to a malicious 2.0.0. |
-| **Git URL** (atroposlib, tinker, yc-bench, Baileys) | Full commit SHA | Branches and tags are mutable refs; SHA is content-addressed. |
+| **Git URL** | Full commit SHA | Branches and tags are mutable refs; SHA is content-addressed. |
 | **GitHub Actions** | Full commit SHA + version comment | Action tags are mutable refs (e.g. tj-actions/changed-files March 2025). Pin as `uses: owner/action@<sha>  # vX.Y.Z` |
 | **CI-only pip installs** | `==exact` | Hermetic CI builds; churn is acceptable. |
 
@@ -918,7 +901,7 @@ After the [litellm supply chain compromise](https://github.com/BerriAI/litellm/i
 "some-package>=0.20,<1"
 ```
 
-**Reference PRs:** #2796 (litellm removal), #2810 (upper bounds pass), #9801 (SHA pinning + supply-chain-audit CI).
+This policy came with the original Hermes Agent code (its PRs 2796, 2810 and 9801).
 
 ---
 
@@ -966,12 +949,12 @@ We use [Conventional Commits](https://www.conventionalcommits.org/):
 | `refactor` | Code restructuring (no behavior change) |
 | `chore` | Build, CI, dependency updates |
 
-Scopes: `cli`, `gateway`, `tools`, `skills`, `agent`, `install`, `whatsapp`, `security`, etc.
+Scopes: `cli`, `tui`, `desktop`, `tools`, `skills`, `agent`, `install`, `security`, etc.
 
 Examples:
 ```
 fix(cli): prevent crash in save_config_value when model is a string
-feat(gateway): add WhatsApp multi-user session isolation
+feat(desktop): add a session search panel
 fix(security): prevent shell injection in sudo password piping
 test(tools): add unit tests for file_operations
 ```
@@ -980,18 +963,17 @@ test(tools): add unit tests for file_operations
 
 ## Reporting Issues
 
-- Use [GitHub Issues](https://github.com/NousResearch/hermes-agent/issues)
+- Use [GitHub Issues](https://github.com/jdavis-cyber/lliam-gov/issues)
 - Include: OS, Python version, Lliam-GOV version (`lliam-gov version`), full error traceback
 - Include steps to reproduce
 - Check existing issues before creating duplicates
-- For security vulnerabilities, please report privately
+- For security vulnerabilities, report privately as [SECURITY.md](SECURITY.md) describes
 
 ---
 
 ## Community
 
-- **Discord**: [discord.gg/NousResearch](https://discord.gg/NousResearch) — for questions, showcasing projects, and sharing skills
-- **GitHub Discussions**: For design proposals and architecture discussions
+- **GitHub Issues**: For questions, design proposals and architecture discussions
 - **Skills Hub**: Upload specialized skills to a registry and share them with the community
 
 ---

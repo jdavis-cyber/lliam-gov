@@ -8,8 +8,7 @@ Two data sources:
    license, env vars, commands — that the unified index doesn't carry.
 
 2. The unified Lliam-GOV Skills Index at ``website/static/api/skills-index.json``,
-   built twice daily by ``scripts/build_skills_index.py`` (workflow
-   ``.github/workflows/skills-index.yml``). Covers skills.sh, ClawHub, browse.sh,
+   built by running ``scripts/build_skills_index.py``. Covers skills.sh, ClawHub, browse.sh,
    LobeHub, Claude Marketplace, well-known endpoints, and the GitHub taps
    (openai/skills, anthropics/skills, huggingface/skills, VoltAgent, etc.).
 

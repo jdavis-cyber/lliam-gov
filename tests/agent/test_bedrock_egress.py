@@ -228,7 +228,7 @@ def test_model_discovery_skipped_for_non_allowlisted_control_plane(monkeypatch, 
 
 
 # ---------------------------------------------------------------------------
-# Strict posture: squid enclave required (security.egress.proxy_required)
+# Strict posture: egress proxy required (security.egress.proxy_required)
 # ---------------------------------------------------------------------------
 
 def test_proxy_required_denies_without_https_proxy(monkeypatch, tmp_path):

@@ -6,7 +6,6 @@
 # |----------------|------------------------------------------------------------|
 # | Document       | Tool Risk-Tier & Disposition Policy (tool-risk-policy.yaml) |
 # | Owner          | Lliam-GOV Program                                          |
-# | Classification | CUI//SP-PRIV (template — mark per instance)                |
 # | Version        | 0.1 DRAFT                                                  |
 #
 # WHAT THIS FILE IS
@@ -42,7 +41,6 @@
 metadata:
   policy_id: "LG-TOOL-RISK-POLICY"
   version: "0.1-DRAFT"
-  classification: "CUI//SP-PRIV"
   owner: "Lliam-GOV Program"
   default_disposition: deny          # [LG-AZ-02/RM-08] deny-by-default for the Phase-2 PDP
   fail_closed: true

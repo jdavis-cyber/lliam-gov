@@ -9,7 +9,6 @@
 
 schema: lg-gv/1
 owner: Lliam-GOV Program
-classification: CUI//SP-PRIV   # template — mark per instance
 
 # ---------------------------------------------------------------------------
 # Named accountable roles (LG-GV-04). Each has a single accountable owner,

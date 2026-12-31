@@ -36,7 +36,23 @@ The repository's tests describe the project's control work and scoped capability
 
 - **Start without installing:** compare the [tool policy](policy/tool-risk-policy.yaml), [decision layer](tools/tool_policy.py) and [regression tests](tests/tools/test_tool_policy_pdp.py).
 - **Inspect the mechanisms:** [tool-risk policy](policy/tool-risk-policy.yaml), [staged-write review](lliam_cli/write_approval_commands.py), [audit ledger](agent/governance_audit.py) and [runtime monitors](agent/runtime_monitors.py).
-- **Plan a bounded trial:** review the [strict profile](cli-config.gov.yaml), [network-isolation guidance](docs/security/network-egress-isolation.md) and [installation guide](website/docs/getting-started/installation.md). Windows users can use the [PowerShell installer](scripts/install.ps1). Use synthetic data and test the review and event-capture paths needed for your workflow.
+- **Plan a bounded trial:** review the [strict profile](cli-config.gov.yaml), [security model](SECURITY.md) and [installer](scripts/install.sh). Windows users can use the [PowerShell installer](scripts/install.ps1). Use synthetic data and test the review and event-capture paths needed for your workflow.
+
+## Install
+
+The installer sets up Lliam-GOV from this repository. Read the script first, then run it:
+
+```bash
+# macOS, Linux or WSL2
+curl -fsSL https://raw.githubusercontent.com/jdavis-cyber/lliam-gov/main/scripts/install.sh | bash
+```
+
+```powershell
+# Windows PowerShell
+iex (irm https://raw.githubusercontent.com/jdavis-cyber/lliam-gov/main/scripts/install.ps1)
+```
+
+Then run `lliam-gov doctor` to check the setup. Developers who cloned the repository can run `./setup-lliam.sh` instead.
 
 ## Evaluation boundaries
 

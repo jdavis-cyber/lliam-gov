@@ -15,7 +15,7 @@ Two checks, both evaluated before the network call:
   2. Under strict posture with ``security.egress.proxy_required`` set, an
      allowed remote destination must also be routed through the egress proxy
      (``HTTPS_PROXY``, not bypassed by ``NO_PROXY``). Third-party SDKs are only
-     connection-level enforced by the squid enclave; running them without it
+     connection-level enforced by that proxy; running them without it
      leaves the app-layer check as the sole control.
 
 Low-side postures are a no-op (check_egress allows, the proxy rule needs strict).
@@ -80,8 +80,8 @@ def enforce_provider_egress_url(url: str, *, session_id: Optional[str] = None) -
     if not _routed_through_proxy(host):
         raise PermissionError(
             "Provider request blocked by egress policy: security.egress.proxy_required "
-            f"is set but HTTPS_PROXY is unset or NO_PROXY bypasses '{host}' — the "
-            "squid egress enclave is required for provider traffic (LG-NE-04/05)"
+            f"is set but HTTPS_PROXY is unset or NO_PROXY bypasses '{host}' — "
+            "an egress proxy is required for provider traffic (LG-NE-04/05)"
         )
 
 

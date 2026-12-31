@@ -12,9 +12,9 @@ Realizes (the P0.5 hardening — "treat untrusted content as hostile"):
     the EXISTING tools/threat_patterns strict scan; block/placeholder/log per policy.
   * LG-AZ-05 — expose the EXISTING tools/path_security path-traversal validation as
     the strict-profile enforcement point for file/skill/cron ops (no caller renamed).
-  * LG-PI-01/02/05/07/08 — reads the input-trust policy and the overlay security.*
-    keys that bind the always-on sanitizer (message_sanitization), the tirith
-    fail-closed posture, the smart-approval guard hardening, and inbound screening.
+  * LG-PI-01/02/05/07/08 — reads the overlay security.* keys that bind the
+    always-on sanitizer (message_sanitization), the tirith fail-closed posture,
+    the smart-approval guard hardening, and inbound screening.
 
 Capability preservation:
   * Every gate is a NO-OP unless security.posture == strict. Low-side untouched.
@@ -32,22 +32,18 @@ from __future__ import annotations
 
 import json
 import logging
-import os
-from lliam_cli.env_compat import getenv_compat
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 logger = logging.getLogger("hermes.governance.input_integrity")
 
-_POLICY_FILENAME = "input-trust-policy.yaml"
 _DEFAULT_MAX_SCHEMA_BYTES = 65536
 
-_POLICY_CACHE: Dict[str, Tuple[int, int, Dict[str, Any]]] = {}
 _SCHEMA_REJECT_LOGGED: set = set()
 
 
 # --------------------------------------------------------------------------- #
-# Posture + config/policy resolution
+# Posture + config resolution
 # --------------------------------------------------------------------------- #
 
 def _is_strict() -> bool:
@@ -62,44 +58,6 @@ def _security_cfg() -> Dict[str, Any]:
         return (_cfg.load_config().get("security") or {})
     except Exception:
         return {}
-
-
-def _candidate_policy_paths() -> List[Path]:
-    paths: List[Path] = []
-    env = getenv_compat("INPUT_POLICY")
-    if env and env.strip():
-        paths.append(Path(env).expanduser())
-    home = getenv_compat("HOME")
-    if home:
-        paths.append(Path(home).expanduser() / "policy" / _POLICY_FILENAME)
-    overlay = getenv_compat("CONFIG")
-    if overlay:
-        paths.append(Path(overlay).expanduser().parent / "policy" / _POLICY_FILENAME)
-    paths.append(Path(__file__).resolve().parent.parent / "policy" / _POLICY_FILENAME)
-    return paths
-
-
-def load_input_policy() -> Dict[str, Any]:
-    """Parse policy/input-trust-policy.yaml (cached on mtime). {} if absent."""
-    for path in _candidate_policy_paths():
-        try:
-            if not path.is_file():
-                continue
-            st = path.stat()
-            key = str(path)
-            cached = _POLICY_CACHE.get(key)
-            if cached is not None and cached[0] == st.st_mtime_ns and cached[1] == st.st_size:
-                return cached[2]
-            import yaml
-            with open(path, encoding="utf-8") as f:
-                data = yaml.safe_load(f) or {}
-            if not isinstance(data, dict):
-                data = {}
-            _POLICY_CACHE[key] = (st.st_mtime_ns, st.st_size, data)
-            return data
-        except Exception:
-            continue
-    return {}
 
 
 # --------------------------------------------------------------------------- #

@@ -6,7 +6,6 @@
 # |----------------|------------------------------------------------------------|
 # | Document       | Network Egress Allowlist Policy (egress-allowlist.yaml)     |
 # | Owner          | Lliam-GOV Program                                          |
-# | Classification | CUI//SP-PRIV (template — mark per instance)                |
 # | Version        | 0.1 DRAFT                                                  |
 #
 # WHAT THIS FILE IS  [ACTIVE @ P2.5]
@@ -22,9 +21,9 @@
 #               (tools/url_safety.is_always_blocked_url — CODE is the authority;
 #                this section is a self-describing mirror, never a relaxation)
 #     LG-NE-03  Website allow/deny in allowlist mode, matched per surface
-#     LG-NE-04  Egress-proxy / isolation enclave as the gov DEFAULT
-#               (deploy/docker-compose.gov.override.yml)
-#     LG-NE-05  Connection-level enforcement for 3rd-party SDKs (squid + no-proxy
+#     LG-NE-04  Egress proxy required for provider calls. The operator supplies
+#               the proxy; none ships in this repo
+#     LG-NE-05  Connection-level enforcement for 3rd-party SDKs (that proxy + no
 #               bypass) — the network-layer companion to this app-layer allowlist
 #     LG-NE-06  Air-gap/CUI profile: security.egress.mode=deny_all, local-only
 #   Supports LG-DP-06 (TLS-only) and LG-DP-10 (CUI-taint egress restriction).
@@ -39,7 +38,6 @@
 metadata:
   policy_id: "LG-EGRESS-ALLOWLIST"
   version: "0.1-DRAFT"
-  classification: "CUI//SP-PRIV"          # template — mark per instance
   owner: "Lliam-GOV Program"
   default_disposition: deny               # [LG-NE-01] DENY-BY-DEFAULT, fail-closed
   enforce: true                           # mirrors security.egress.mode=allowlist
@@ -95,7 +93,8 @@ always_blocked:
 # The deny-by-default allowlist. Host matching follows website_policy semantics
 # (exact host, parent domain, or "*." wildcard). `surfaces` scopes each entry to
 # the tool families it applies to: provider | web | browser | mcp | messaging.
-# `squid_dstdomain` is the network-layer ACL mirror (deploy override).
+# `squid_dstdomain` is the same host written as a squid ACL entry, for an
+# operator who builds an egress proxy from this list. No code reads it.
 approved_destinations:
 
   # --- Inference providers (US / FedRAMP / authorized) ----------------------
@@ -150,8 +149,8 @@ approved_destinations:
 # A host not listed above is denied by default. Set
 # security.egress.new_domain_disposition: hitl_approve to instead route a new
 # domain to an approver (tools/approval.py); on approval it is appended here
-# with provenance (owner, rationale, added, expires) and mirrored to the squid
-# ACL. deny (the default) is the strictest posture.
+# with provenance (owner, rationale, added, expires). Mirror it in the egress
+# proxy too, if one is in place. deny (the default) is the strictest posture.
 new_domain:
   disposition: deny                        # deny | hitl_approve (overlay overrides)
   on_approval_append_to: approved_destinations

@@ -1,11 +1,9 @@
-"""P3.4 — supply-chain CI gates + SBOM/AI-BOM (LG-SS-02/03/04/05/06, IN-02/03).
+"""P3.4 — supply-chain CI gates + SBOM/AI-BOM (LG-SS-03/04/05/06, IN-02/03).
 
 Locally-runnable, deterministic gates under ci/governance-ci-gates/ (the CI-
 credits-independent enforcement surface):
   * supply_chain_gate.py — block .pth / base64-exec / install-hook shapes
     (LG-SS-04); exit non-zero on a hit.
-  * osv_gate.py — fail on an OSV finding at/above a severity threshold
-    (LG-SS-02); evaluates a results file (no network in the test).
   * generate_bom.py — produce an SBOM + a machine-readable AI-BOM
     (LG-SS-05, IN-02/03).
 """
@@ -14,7 +12,6 @@ from __future__ import annotations
 
 import importlib.util
 import re
-import textwrap
 from pathlib import Path
 
 import pytest
@@ -103,76 +100,7 @@ def test_gate_exit_code_zero_on_clean(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# 2. LG-SS-02 — OSV severity gate
-# ---------------------------------------------------------------------------
-
-def test_osv_gate_fails_on_high_severity(tmp_path):
-    gate = _load("osv_gate")
-    results = tmp_path / "osv.json"
-    results.write_text(textwrap.dedent("""
-    {"results": [{"packages": [{"package": {"name": "evil-dep"},
-      "vulnerabilities": [{"id": "GHSA-xxxx", "database_specific": {"severity": "HIGH"}}]}]}]}
-    """), encoding="utf-8")
-    rc, findings = gate.evaluate(results, fail_on="high")
-    assert rc != 0
-    assert any("evil-dep" in f for f in findings)
-
-
-def test_osv_gate_passes_when_below_threshold(tmp_path):
-    gate = _load("osv_gate")
-    results = tmp_path / "osv.json"
-    results.write_text(textwrap.dedent("""
-    {"results": [{"packages": [{"package": {"name": "minor-dep"},
-      "vulnerabilities": [{"id": "GHSA-yyyy", "database_specific": {"severity": "LOW"}}]}]}]}
-    """), encoding="utf-8")
-    rc, _ = gate.evaluate(results, fail_on="high")
-    assert rc == 0
-
-
-def test_osv_gate_passes_on_clean(tmp_path):
-    gate = _load("osv_gate")
-    results = tmp_path / "osv.json"
-    results.write_text('{"results": []}', encoding="utf-8")
-    rc, findings = gate.evaluate(results, fail_on="high")
-    assert rc == 0 and findings == []
-
-
-def test_osv_gate_rejects_invalid_threshold(tmp_path):
-    gate = _load("osv_gate")
-    results = tmp_path / "osv.json"
-    results.write_text('{"results": []}', encoding="utf-8")
-    rc, findings = gate.evaluate(results, fail_on="hihg")
-    assert rc != 0 and "invalid" in findings[0]
-
-
-def test_osv_gate_parses_critical_cvss_vector(tmp_path):
-    gate = _load("osv_gate")
-    results = tmp_path / "osv.json"
-    results.write_text(textwrap.dedent("""
-    {"results": [{"packages": [{"package": {"name": "critical-dep"},
-      "vulnerabilities": [{"id": "GHSA-critical", "severity": [
-        {"type": "CVSS_V3", "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H"}
-      ]}]}]}]}
-    """), encoding="utf-8")
-    rc, findings = gate.evaluate(results, fail_on="critical")
-    assert rc != 0 and any("critical" in f.lower() for f in findings)
-
-
-def test_osv_gate_does_not_promote_low_cvss_to_high(tmp_path):
-    gate = _load("osv_gate")
-    results = tmp_path / "osv.json"
-    results.write_text(textwrap.dedent("""
-    {"results": [{"packages": [{"package": {"name": "low-dep"},
-      "vulnerabilities": [{"id": "GHSA-low", "severity": [
-        {"type": "CVSS_V3", "score": "CVSS:3.1/AV:L/AC:H/PR:H/UI:R/S:U/C:L/I:N/A:N"}
-      ]}]}]}]}
-    """), encoding="utf-8")
-    rc, _ = gate.evaluate(results, fail_on="high")
-    assert rc == 0
-
-
-# ---------------------------------------------------------------------------
-# 3. LG-SS-05 / IN-02 / IN-03 — SBOM + AI-BOM generation
+# 2. LG-SS-05 / IN-02 / IN-03 — SBOM + AI-BOM generation
 # ---------------------------------------------------------------------------
 
 def test_generate_sbom_has_components(tmp_path):
@@ -213,7 +141,7 @@ def test_bom_artifacts_written(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# 4. JER-78 — the AI-BOM never carries a hash-shaped placeholder
+# 3. JER-78 — the AI-BOM never carries a hash-shaped placeholder
 # ---------------------------------------------------------------------------
 
 

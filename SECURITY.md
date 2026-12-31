@@ -6,10 +6,18 @@ scope for vulnerability reports.
 
 ## 1. Reporting a Vulnerability
 
-Report privately via [GitHub Security Advisories](https://github.com/NousResearch/hermes-agent/security/advisories/new)
-or **security@nousresearch.com**. Do not open public issues for
-security vulnerabilities. **Lliam-GOV Agent does not operate a bug
-bounty program.**
+Report privately to the maintainer, Jerome Davis, through
+[GitHub's private vulnerability reporting](https://github.com/jdavis-cyber/lliam-gov/security/advisories/new)
+on this repository. Do not put the details of a vulnerability in a
+public issue. If that page isn't available to you, open an
+[issue](https://github.com/jdavis-cyber/lliam-gov/issues/new) that says
+only that you have a security report, with no details, and the maintainer
+will arrange a private way to send it. **Lliam-GOV Agent does not operate
+a bug bounty program.**
+
+Lliam-GOV is a separate project from the upstream agent it is built on.
+Please don't send Lliam-GOV reports to Nous Research. If the same flaw is
+in the upstream project too, report that one to its own maintainers.
 
 A useful report includes:
 
@@ -45,8 +53,8 @@ operators should reason about them in the same terms.
   Other backends run commands inside a container, cloud sandbox, or
   remote host.
 - **Input surface.** Any channel through which content enters the
-  agent's context: operator input, web fetches, email, gateway
-  messages, file reads, MCP server responses, tool results.
+  agent's context: operator input, web fetches, email, file reads,
+  MCP server responses, tool results.
 - **Trust envelope.** The set of resources an operator has implicitly
   granted Lliam-GOV Agent access to by running it — typically, whatever
   the operator's own user account can reach on the host.
@@ -94,9 +102,10 @@ sandbox. Every code path — shell, code-execution, MCP, file tools,
 plugins, hooks, skill loading — is subject to the same filesystem,
 network, process, and (where applicable) inference policy.
 
-Lliam-GOV Agent supports this in two ways:
+This repository does not ship a container image or a network filter. The
+operator supplies the sandbox, in one of two ways:
 
-- **Lliam-GOV Agent's own Docker image and Compose setup.** Lighter-
+- **A container or virtual machine the operator builds.** Lighter-
   weight; the agent runs in a standard container with operator-
   configured mounts and network policy.
 - **[NVIDIA OpenShell](https://github.com/NVIDIA/OpenShell)**.
@@ -110,7 +119,7 @@ Under a whole-process wrapper, Lliam-GOV Agent's in-process heuristics
 (§2.4) function as accident-prevention layered on top of a real
 boundary. This is the supported posture when the agent ingests
 content from surfaces the operator does not control — the open web,
-inbound email, multi-user channels, untrusted MCP servers — and for
+inbound email, untrusted MCP servers — and for
 production or shared deployments.
 
 Operators running the default local backend with untrusted input
@@ -123,7 +132,7 @@ outside the supported security posture.
 Lliam-GOV Agent filters the environment it passes to its lower-trust
 in-process components: shell subprocesses, MCP subprocesses,
 cron job scripts, and the code-execution child. Credentials like
-provider API keys and gateway tokens are stripped by default;
+provider API keys are stripped by default;
 variables explicitly declared by the operator or by a loaded
 skill are passed through.
 
@@ -177,12 +186,9 @@ authorization model, but the rules below apply uniformly.
 
 **Surfaces in Lliam-GOV Agent:**
 
-- **Gateway platform adapters.** Messaging integrations in
-  `gateway/platforms/` (Telegram, Discord, Slack, email, SMS, etc.)
-  and analogous adapters shipped as plugins.
-- **Network-exposed HTTP surfaces.** The API server adapter, the
-  dashboard plugin, the kanban plugin's HTTP endpoints, and any
-  other plugin that binds a listening socket.
+- **Network-exposed HTTP surfaces.** The dashboard, the kanban
+  plugin's HTTP endpoints, and any other plugin that binds a
+  listening socket.
 - **Editor / IDE adapters.** The ACP adapter (`acp_adapter/`) and
   equivalent integrations that accept requests from a local client
   process.
@@ -192,7 +198,7 @@ authorization model, but the rules below apply uniformly.
 **Uniform rules:**
 
 1. **Authorization is required at every surface that crosses a
-   trust boundary.** For messaging and network HTTP surfaces, the
+   trust boundary.** For network HTTP surfaces, the
    boundary is the network: authorization means an operator-
    configured caller allowlist. For editor and local-IPC surfaces
    (ACP, TUI gateway), the boundary is the host's user account:
@@ -240,8 +246,7 @@ authorization model, but the rules below apply uniformly.
   what this policy, Lliam-GOV Agent's own documentation, or reasonable
   operator expectations would predict — including cases where
   Lliam-GOV Agent has documented a stance about how its output should
-  be rendered by a consuming layer (dashboard, gateway adapter,
-  file writer, shell) and a code path breaks that stance.
+  be rendered by a consuming layer (dashboard, file writer, shell) and a code path breaks that stance.
 
 ### 3.2 Out of Scope
 
@@ -287,7 +292,7 @@ private-disclosure channel and don't receive advisories.
   operator from seeing what they're installing are in scope under
   §3.1.
 - **Public exposure without external controls.** Exposing the
-  gateway or API to the public internet without authentication,
+  dashboard or another HTTP surface to the public internet without authentication,
   VPN, or firewall.
 - **Tool-level read/write restrictions on a posture where shell is
   permitted.** If a path is reachable via the terminal tool, reports
@@ -301,13 +306,12 @@ The single most important hardening decision is matching isolation
 (§2.2) to the trust of the content the agent will ingest. Beyond
 that:
 
-- Run the agent as a non-root user. The supplied container image
-  does this by default.
+- Run the agent as a non-root user.
 - Keep credentials in the operator credential file with tight
   permissions, never in the main config, never in version control.
   Under OpenShell, use the Provider store rather than an on-disk
   credential file.
-- Do not expose the gateway or API to the public internet without
+- Do not expose the dashboard to the public internet without
   VPN, Tailscale, or firewall protection. Under OpenShell, use the
   network policy layer to restrict egress.
 - Configure a caller allowlist for every network-exposed adapter
@@ -326,7 +330,6 @@ that:
 
 - **Coordinated disclosure window:** 90 days from report, or until a
   fix is released, whichever comes first.
-- **Channel:** the GHSA thread or email correspondence with
-  security@nousresearch.com.
+- **Channel:** the private advisory thread on this repository.
 - **Credit:** reporters are credited in release notes unless
   anonymity is requested.

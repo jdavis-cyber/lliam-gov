@@ -16,7 +16,7 @@ Usage::
 
 Output: ``website/static/api/model-catalog.json``
 
-Live URL (after ``deploy-site.yml`` runs on merge to main):
+Live URL (published by the upstream docs site, not by this repository):
 ``https://hermes-agent.nousresearch.com/docs/api/model-catalog.json``
 """
 

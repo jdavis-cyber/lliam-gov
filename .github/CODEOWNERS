@@ -1,32 +1,67 @@
-# CODEOWNERS — peer review + independent challenge on governance-sensitive
-# changes (LG-SD-04, P4.5 / AI-497).
+# CODEOWNERS: which changes ask for Jerome's review.
 #
-# Every change to the governance baseline, its enforcement code, the policy
-# allowlists, the CI gates, or the agent's prompt/skill surface requires
-# review by the code owner before merge. Pair with branch protection on
-# `main` (require review from Code Owners, require the local gate battery to
-# have passed). Owner is the ISSO of record (governance.role_bindings.isso);
-# independent challenge on high-impact governance changes is the auditor role
-# in policy/governed/roles.yaml.
+# The rule comes from the SOS Agent Team (SOS-238): anything that could weaken
+# the gates waits for Jerome, and new paths default to him. That covers the
+# safety code, workflows and CI, verifier scripts, branch or ruleset files,
+# release and install packaging, the model manifest, and secrets.
 #
-# @jdavis-cyber owns the account; the accountable ROLE is the ISSO.
+# What this file does: GitHub asks the owner below to review a pull request
+# that changes a matching path. It does not ask when the owner opened the pull
+# request, and it does not block a merge unless the branch settings also
+# require a code owner review. With one owner, this is not an independent review.
+#
+# The last matching line wins. A path with no owner is released.
 
-# --- Governance baseline + registers (highest sensitivity) -----------------
-cli-config.gov.yaml                         @jdavis-cyber
-/policy/                                     @jdavis-cyber
+# --- Default: everything, including new paths -------------------------------
+*                                           @jdavis-cyber
 
-# --- Enforcement code (the startup gates + PDP + audit ledger) -------------
-/lliam_cli/security_audit_startup.py        @jdavis-cyber
-/lliam_cli/posture_resolver.py              @jdavis-cyber
-/lliam_cli/provider_allowlist.py            @jdavis-cyber
-/tools/tool_policy.py                       @jdavis-cyber
-/agent/governance_audit.py                  @jdavis-cyber
-/agent/governance_audit_hooks.py            @jdavis-cyber
+# --- Released: words and pictures only --------------------------------------
+/assets/
+/docs/
+/website/docs/
+/website/i18n/
 
-# --- CI governance gates ----------------------------------------------------
-/ci/governance-ci-gates/                    @jdavis-cyber
+# --- Always Jerome's. Keep this section last, so a later release above cannot
+# --- take these out ----------------------------------------------------------
 
-# --- Prompt / skill / policy surface ---------------------------------------
-/lliam_cli/default_soul.py                  @jdavis-cyber
+# Strict profile, policy lists, model manifest
+/cli-config.gov.yaml                        @jdavis-cyber
+/policy/                                    @jdavis-cyber
 /model_manifest.yaml                        @jdavis-cyber
+
+# Safety code. Whole folders, so a new safety module is covered on arrival:
+# the approval step, emergency stop, network limits, data protection, audit
+# log and startup checks all live here.
+/agent/                                     @jdavis-cyber
+/tools/                                     @jdavis-cyber
+/lliam_cli/                                 @jdavis-cyber
+/lliam_cli/security_audit_startup.py        @jdavis-cyber
+/acp_adapter/                               @jdavis-cyber
+/cron/                                      @jdavis-cyber
+/tui_gateway/                               @jdavis-cyber
+/cli.py                                     @jdavis-cyber
+/model_tools.py                             @jdavis-cyber
+/run_agent.py                               @jdavis-cyber
+/toolsets.py                                @jdavis-cyber
+
+# Workflows, CI, verifier scripts and the tests that prove the protections
+/.github/                                   @jdavis-cyber
+/ci/governance-ci-gates/                    @jdavis-cyber
+/tests/                                     @jdavis-cyber
+/osv-scanner.toml                           @jdavis-cyber
+
+# Release and install packaging
+/scripts/                                   @jdavis-cyber
+/packaging/                                 @jdavis-cyber
+/nix/                                       @jdavis-cyber
+/setup-lliam.sh                             @jdavis-cyber
+/setup.py                                   @jdavis-cyber
+/pyproject.toml                             @jdavis-cyber
+/uv.lock                                    @jdavis-cyber
+/package.json                               @jdavis-cyber
+/package-lock.json                          @jdavis-cyber
+
+# Prompts, skills and agent instructions
+/skills/                                    @jdavis-cyber
 /optional-skills/                           @jdavis-cyber
+AGENTS.md                                   @jdavis-cyber
