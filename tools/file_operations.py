@@ -1300,8 +1300,11 @@ class ShellFileOperations(FileOperations):
             block_error = self._write_block_error(p)
             if block_error:
                 return WriteResult(error=block_error)
+        # Into a folder, mv would write a path inside it that was not checked above.
+        target = self._escape_shell_arg(dst)
         result = self._exec(
-            f"mv {self._escape_shell_arg(src)} {self._escape_shell_arg(dst)}"
+            f"if [ -d {target} ]; then echo 'destination is a folder; give the full file path'; exit 1; fi; "
+            f"mv {self._escape_shell_arg(src)} {target}"
         )
         if result.exit_code != 0:
             return WriteResult(error=f"Failed to move {src} -> {dst}: {result.stdout}")

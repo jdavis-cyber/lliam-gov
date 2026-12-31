@@ -1587,12 +1587,12 @@ def patch_tool(mode: str = "replace", path: str = None, old_string: str = None,
     if path:
         _paths_to_check.append(path)
     if mode == "patch" and patch:
-        import re as _re
+        from tools.patch_parser import parse_v4a_patch
         from tools.path_security import has_traversal_component
-        _v4a_paths = _re.findall(r'^\*\*\*\s*(?:Update|Add|Delete)\s+File:\s*(.+)$', patch, _re.MULTILINE)
-        for _move in _re.findall(r'^\*\*\*\s*Move\s+File:\s*(.+?)\s*->\s*(.+)$', patch, _re.MULTILINE):
-            _v4a_paths.extend(_move)
-        for v4a_path in map(str.strip, _v4a_paths):
+        # The parser that will run the patch names the paths, so none is missed.
+        # It is parsed again, and any error reported, when the patch is applied.
+        _operations, _ = parse_v4a_patch(patch)
+        for v4a_path in filter(None, (p for op in _operations for p in (op.file_path, op.new_path))):
             # V4A path headers come from patch CONTENT, not the explicit
             # ``path=`` arg — so they're more attacker-influenceable (skill
             # content, web extract, prompt injection). Reject ``..`` traversal
