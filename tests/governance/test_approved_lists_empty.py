@@ -6,6 +6,7 @@ strict yet, so the shipped lists are empty, and empty means nothing is allowed.
 
 from __future__ import annotations
 
+import importlib
 import shutil
 from pathlib import Path
 
@@ -107,3 +108,32 @@ def test_the_standard_profile_ignores_the_empty_lists(strict_with_shipped_lists)
     assert sas.enforce_provider_allowlist_at_startup(config=strict_with_shipped_lists, force=True) is None
     assert pa.validate_provider("openai", "https://api.openai.com/v1").disposition == "allow"
     assert ma.check_mcp_server("anything", {"command": "uvx"}).allowed is True
+
+
+@pytest.mark.parametrize("text", ["providers: [", "provider: []\n"])
+def test_a_broken_provider_list_is_not_reported_as_an_empty_one(strict_with_shipped_lists, text):
+    from lliam_cli import security_audit_startup as sas
+
+    Path(strict_with_shipped_lists["security"]["provider_allowlist_path"]).write_text(text, encoding="utf-8")
+    with pytest.raises(sas.ProviderAllowlistError, match="can't be read"):
+        sas.enforce_provider_allowlist_at_startup(config=strict_with_shipped_lists, force=True)
+
+
+@pytest.mark.parametrize("module,config,setting,finder,path", [
+    ("lliam_cli.provider_allowlist", "_security_cfg", "provider_allowlist_path", "_candidate_paths",
+     "policy/provider-allowlist.yaml"),
+    ("tools.mcp_allowlist", "_security_cfg", "mcp_allowlist_path", "_candidate_paths", "policy/mcp-allowlist.yaml"),
+    ("tools.egress_policy", "_egress_cfg", "policy_path", "_candidate_policy_paths", "policy/egress-allowlist.yaml"),
+    ("tools.tool_policy", "_pdp_config", "policy_path", "_candidate_risk_policy_paths", "policy/tool-risk-policy.yaml"),
+])
+def test_the_folder_the_agent_opens_cannot_supply_a_policy(tmp_path, monkeypatch, module, config, setting, finder, path):
+    """A cloned project may hold its own policy folder; strict must keep using the installed one."""
+    policy = importlib.import_module(module)
+    planted = tmp_path / path
+    planted.parent.mkdir()
+    planted.write_text("providers: []\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(policy, config, lambda: {setting: path})
+    found = [Path(p).resolve() for p in getattr(policy, finder)()]
+    assert planted.resolve() not in found
+    assert ROOT / path in found

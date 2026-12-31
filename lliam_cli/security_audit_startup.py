@@ -581,7 +581,10 @@ def enforce_provider_allowlist_at_startup(
         return None
 
     blocking: list[str] = []
-    if not pa._load_policy().get("providers"):
+    providers = pa._load_policy().get("providers")
+    if not isinstance(providers, list):
+        blocking.append("the approved provider list (policy/provider-allowlist.yaml) is missing or can't be read")
+    elif not providers:
         blocking.append(
             "no model provider is approved for the strict profile, so it can't start. A provider goes on "
             "policy/provider-allowlist.yaml only after it has been through the AI management system's "

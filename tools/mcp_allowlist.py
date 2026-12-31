@@ -98,15 +98,21 @@ def _candidate_paths() -> List[Path]:
     paths: List[Path] = []
     configured = str(_security_cfg().get("mcp_allowlist_path") or "").strip()
     if configured:
+        # A relative path never means the working directory: that is whatever
+        # project the agent has open, and it must not supply its own policy.
         p = Path(configured).expanduser()
-        paths.append(p)
         home = getenv_compat("HOME")
-        if not p.is_absolute() and home:
+        if p.is_absolute():
+            paths.append(p)
+        elif home:
             paths.append(Path(home).expanduser() / configured)
     home = getenv_compat("HOME")
     if home:
         paths.append(Path(home).expanduser() / _POLICY_FILENAME)
-    paths.append(Path(__file__).resolve().parent.parent / "policy" / _POLICY_FILENAME)
+    root = Path(__file__).resolve().parent.parent
+    if configured:
+        paths.append(root / Path(configured).expanduser())
+    paths.append(root / "policy" / _POLICY_FILENAME)
     return paths
 
 

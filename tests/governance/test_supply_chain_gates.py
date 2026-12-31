@@ -213,7 +213,13 @@ def test_ai_bom_needs_provider_and_model_lists(tmp_path):
     allowlist = tmp_path / "policy" / "provider-allowlist.yaml"
     allowlist.write_text("providers: []\n", encoding="utf-8")
     assert gen.build_ai_bom(tmp_path)["providers"] == []
-    allowlist.write_text("provider: []\n", encoding="utf-8")   # misspelled key
+    servers = tmp_path / "policy" / "mcp-allowlist.yaml"
+    shipped = servers.read_text(encoding="utf-8")
+    servers.write_text("aproved_servers: []\n", encoding="utf-8")   # misspelled key
+    with pytest.raises(ValueError, match="must be lists"):
+        gen.build_ai_bom(tmp_path)
+    servers.write_text(shipped, encoding="utf-8")
+    allowlist.write_text("provider: []\n", encoding="utf-8")
     with pytest.raises(ValueError, match="must be lists"):
         gen.build_ai_bom(tmp_path)
 

@@ -204,8 +204,9 @@ def build_ai_bom(repo: Path) -> Dict[str, Any]:
         if isinstance(s, dict)
     ]
     # An empty list is a real state: nothing is approved. A missing one is a broken file.
-    if not isinstance(providers_doc.get("providers"), list) or not isinstance(cards_doc.get("models"), list):
-        raise ValueError("AI-BOM provider/model inventories must be lists")
+    if not all(isinstance(listed, list) for listed in (
+            providers_doc.get("providers"), cards_doc.get("models"), mcp_doc.get("approved_servers"))):
+        raise ValueError("AI-BOM provider, model and MCP server inventories must be lists")
     return {
         "ai_bom_version": "lg-aibom/1",
         "application": "lliam-gov",

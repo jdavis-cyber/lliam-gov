@@ -593,10 +593,13 @@ def _candidate_risk_policy_paths() -> List[Path]:
     paths: List[Path] = []
     configured = str(_pdp_config().get("policy_path") or "").strip()
     if configured:
+        # A relative path never means the working directory: that is whatever
+        # project the agent has open, and it must not supply its own policy.
         p = Path(configured).expanduser()
-        paths.append(p)
         home = getenv_compat("HOME")
-        if not p.is_absolute() and home:
+        if p.is_absolute():
+            paths.append(p)
+        elif home:
             paths.append(Path(home).expanduser() / configured)
     home = getenv_compat("HOME")
     if home:
@@ -605,7 +608,10 @@ def _candidate_risk_policy_paths() -> List[Path]:
     if overlay:
         paths.append(Path(overlay).expanduser().parent / "policy" / _RISK_POLICY_FILENAME)
     # Repo-relative fallback (clone layout: <repo>/policy/tool-risk-policy.yaml)
-    paths.append(Path(__file__).resolve().parent.parent / "policy" / _RISK_POLICY_FILENAME)
+    root = Path(__file__).resolve().parent.parent
+    if configured:
+        paths.append(root / Path(configured).expanduser())
+    paths.append(root / "policy" / _RISK_POLICY_FILENAME)
     return paths
 
 
