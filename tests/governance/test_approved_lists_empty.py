@@ -14,6 +14,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 
+
 def _load(rel: str):
     return yaml.safe_load((ROOT / rel).read_text(encoding="utf-8"))
 
