@@ -24,9 +24,7 @@ signer: "lliam-gov-signer"
 signature: "REPLACE-WITH-PROVISIONED-SIGNATURE"
 
 manifest_version: "lg-mp/1"
-models:
-  primary: "lmstudio/llama-3.1-8b-instruct"
-  fallback: "bedrock/anthropic.claude-3-5-sonnet"
+models: {}                               # none until a model is approved (policy/governed/model-cards.yaml)
 skill_hashes:
   pdf: "sha256:PLACEHOLDER-recompute-at-build"
   xlsx: "sha256:PLACEHOLDER-recompute-at-build"

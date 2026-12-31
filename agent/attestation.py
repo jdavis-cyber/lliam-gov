@@ -28,7 +28,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, Optional
 
-from lliam_cli.env_compat import getenv_compat
+from lliam_cli.policy_paths import policy_paths
 from lliam_cli.provisioning import is_unprovisioned
 
 logger = logging.getLogger("hermes.governance.attestation")
@@ -95,16 +95,8 @@ class ManifestVerdict:
 # --------------------------------------------------------------------------- #
 
 def _cards_path() -> Optional[Path]:
-    configured = str(_security_cfg().get("model_cards_path") or "").strip()
-    candidates = []
-    if configured:
-        candidates.append(Path(configured).expanduser())
-    home = getenv_compat("HOME")
-    if home:
-        candidates.append(Path(home).expanduser() / _CARDS_FILENAME)
-    candidates.append(Path(__file__).resolve().parent.parent
-                      / "policy" / "governed" / _CARDS_FILENAME)
-    for p in candidates:
+    for p in policy_paths(_security_cfg().get("model_cards_path"), home_name=_CARDS_FILENAME,
+                          shipped=f"policy/governed/{_CARDS_FILENAME}"):
         try:
             if p.is_file():
                 return p
@@ -279,10 +271,8 @@ def runtime_model_attested(model_id: str) -> ManifestVerdict:
     configured = str(_security_cfg().get("model_manifest_path") or "").strip()
     if not configured:
         return ManifestVerdict(valid=False, reason="runtime model manifest path is not configured")
-    path = Path(configured).expanduser()
-    if not path.is_absolute() and not path.is_file():
-        path = Path(__file__).resolve().parent.parent / path
-    if not path.is_file():
+    path = next((p for p in policy_paths(configured) if p.is_file()), None)
+    if path is None:
         return ManifestVerdict(valid=False, reason=f"runtime model manifest '{configured}' is missing")
     try:
         import yaml

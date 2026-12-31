@@ -45,66 +45,10 @@ policy:
     last_validated: "2026-07-16"
     next_due: "2026-10-14"
 
-# TEMPLATE — replace with YOUR authorized servers. An empty list = maximum
-# restriction (no MCP connects). The two examples show the preferred shapes.
-approved_servers:
-
-  # --- In-boundary STDIO (preferred high-side shape): local, no egress --------
-  - name: gov-filesystem
-    description: "Read-only access to the approved CUI working directory."
-    owner: "Data Platform Team"
-    transport: stdio
-    command: "uvx"
-    args: ["mcp-server-filesystem", "--root", "/srv/cui/workspace", "--read-only"]
-    egress: {posture: none, destinations: []}
-    auth: {mode: none}
-    scope:
-      allow_write: false                 # default-deny write honored
-      include: [read_file, list_directory, search_files]
-      exclude: [write_file, edit_file, move_file, create_directory]
-      write_tools: []
-      resources: false
-      prompts: false
-    schema_validation: reject
-    result_trust: untrusted
-    baseline_fingerprint: "sha256:REPLACE_WITH_BASELINED_SCHEMA+SCOPE_HASH"
-    sdl_review:
-      reviewed: true
-      reviewer: "isso@example.gov"
-      review_date: "2026-07-16"
-      provenance_checked: true
-      osv_checked: true
-      record_ref: "SDL-MCP-0001"
-
-  # --- In-boundary HTTPS with OAuth + one scoped, HITL-gated write tool -------
-  - name: gov-ticketing
-    description: "Create/read tickets in the authorized in-boundary tracker."
-    owner: "ITSM Team"
-    transport: streamable_http
-    url: "https://itsm.gov-boundary.internal/mcp"   # https only
-    tls: {require_tls: true, verify_ca_bundle: true, mtls: optional}
-    http_controls:
-      origin_allowlist: ["https://itsm.gov-boundary.internal"]
-      allowed_headers: []                # OAuth is injected by the runtime, not static config
-      max_payload_bytes: 1048576
-    auth: {mode: oauth}                  # token-exchange, not operator passthrough
-    egress: {posture: proxied, destinations: ["itsm.gov-boundary.internal"]}
-    scope:
-      allow_write: true
-      include: [read_ticket, create_ticket]
-      write_tools: [create_ticket]       # the single write tool, HITL-gated by the PDP
-      resources: false
-      prompts: false
-    schema_validation: reject
-    result_trust: untrusted
-    baseline_fingerprint: "sha256:REPLACE_WITH_BASELINED_SCHEMA+SCOPE_HASH"
-    sdl_review:
-      reviewed: true
-      reviewer: "isso@example.gov"
-      review_date: "2026-07-16"
-      provenance_checked: true
-      osv_checked: true
-      record_ref: "SDL-MCP-0002"
+# None yet: no MCP server has been approved for the strict profile, so none
+# connects. An entry is added only after it has been through the AI management
+# system's change process. tests/tools/test_mcp_allowlist.py shows the shape.
+approved_servers: []
 
 # Built on Hermes Agent (Nous Research, MIT). Governance overlay is additive and
 # capability-preserving.

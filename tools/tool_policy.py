@@ -51,6 +51,7 @@ from __future__ import annotations
 import logging
 import os
 from lliam_cli.env_compat import getenv_compat
+from lliam_cli.policy_paths import policy_paths
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
@@ -590,23 +591,10 @@ def _pdp_config() -> Dict[str, Any]:
 
 
 def _candidate_risk_policy_paths() -> List[Path]:
-    paths: List[Path] = []
-    configured = str(_pdp_config().get("policy_path") or "").strip()
-    if configured:
-        p = Path(configured).expanduser()
-        paths.append(p)
-        home = getenv_compat("HOME")
-        if not p.is_absolute() and home:
-            paths.append(Path(home).expanduser() / configured)
-    home = getenv_compat("HOME")
-    if home:
-        paths.append(Path(home).expanduser() / "policy" / _RISK_POLICY_FILENAME)
+    shipped = f"policy/{_RISK_POLICY_FILENAME}"
     overlay = getenv_compat("CONFIG")
-    if overlay:
-        paths.append(Path(overlay).expanduser().parent / "policy" / _RISK_POLICY_FILENAME)
-    # Repo-relative fallback (clone layout: <repo>/policy/tool-risk-policy.yaml)
-    paths.append(Path(__file__).resolve().parent.parent / "policy" / _RISK_POLICY_FILENAME)
-    return paths
+    beside_overlay = [Path(overlay).expanduser().parent / shipped] if overlay else []
+    return policy_paths(_pdp_config().get("policy_path"), home_name=shipped, shipped=shipped, extra=beside_overlay)
 
 
 def _load_risk_policy() -> Dict[str, Any]:

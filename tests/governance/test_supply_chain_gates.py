@@ -189,10 +189,12 @@ def test_generate_ai_bom_indexes_providers_models_mcp(tmp_path):
     ai_bom = gen.build_ai_bom(repo)
     # AI-BOM reconciles the P3 policy artifacts.
     assert "providers" in ai_bom and "models" in ai_bom and "mcp_servers" in ai_bom
-    provider_ids = {p.get("id") for p in ai_bom["providers"]}
-    assert "lmstudio" in provider_ids and "bedrock" in provider_ids
-    model_ids = {m.get("id") for m in ai_bom["models"]}
-    assert any("llama" in (mid or "") for mid in model_ids)
+    import yaml
+    policy = repo / "policy"
+    for listed, source, key in (("providers", "provider-allowlist.yaml", "providers"),
+                                ("models", "governed/model-cards.yaml", "models")):
+        entries = yaml.safe_load((policy / source).read_text(encoding="utf-8"))[key]
+        assert [e["id"] for e in ai_bom[listed]] == [e["id"] for e in entries]
     assert {s.get("name") for s in ai_bom["skills"]} >= {"pdf", "xlsx", "docx"}
 
 
@@ -201,6 +203,38 @@ def test_generate_boms_fail_closed_on_missing_inputs(tmp_path):
     with pytest.raises(FileNotFoundError):
         gen.build_sbom(tmp_path)
     with pytest.raises(FileNotFoundError):
+        gen.build_ai_bom(tmp_path)
+
+
+def test_ai_bom_needs_provider_and_model_lists(tmp_path):
+    gen = _load("generate_bom")
+    _mini_repo(tmp_path, skill_hash="sha256:" + "cd" * 32, signature="a" * 64)
+    assert [p["id"] for p in gen.build_ai_bom(tmp_path)["providers"]] == ["lmstudio"]
+    allowlist = tmp_path / "policy" / "provider-allowlist.yaml"
+    allowlist.write_text("providers: []\n", encoding="utf-8")
+    assert gen.build_ai_bom(tmp_path)["providers"] == []
+    servers = tmp_path / "policy" / "mcp-allowlist.yaml"
+    shipped = servers.read_text(encoding="utf-8")
+    servers.write_text("aproved_servers: []\n", encoding="utf-8")   # misspelled key
+    with pytest.raises(ValueError, match="must be lists"):
+        gen.build_ai_bom(tmp_path)
+    servers.write_text(shipped, encoding="utf-8")
+    allowlist.write_text("provider: []\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="must be lists"):
+        gen.build_ai_bom(tmp_path)
+
+
+@pytest.mark.parametrize("path,key", [
+    ("policy/provider-allowlist.yaml", "providers"),
+    ("policy/governed/model-cards.yaml", "models"),
+    ("policy/mcp-allowlist.yaml", "approved_servers"),
+])
+@pytest.mark.parametrize("entries", ["[null]", "[invalid-entry]", "[{id: a, name: a}, null]"])
+def test_ai_bom_refuses_a_malformed_entry(tmp_path, path, key, entries):
+    gen = _load("generate_bom")
+    _mini_repo(tmp_path, skill_hash="sha256:" + "cd" * 32, signature="a" * 64)
+    (tmp_path / path).write_text(f"{key}: {entries}\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="must be lists of mappings"):
         gen.build_ai_bom(tmp_path)
 
 

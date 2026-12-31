@@ -29,7 +29,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from lliam_cli.env_compat import getenv_compat
+from lliam_cli.policy_paths import policy_paths
 
 logger = logging.getLogger("hermes.governance.mcp_allowlist")
 
@@ -95,19 +95,8 @@ def mcp_enforcement_enabled() -> bool:
 
 
 def _candidate_paths() -> List[Path]:
-    paths: List[Path] = []
-    configured = str(_security_cfg().get("mcp_allowlist_path") or "").strip()
-    if configured:
-        p = Path(configured).expanduser()
-        paths.append(p)
-        home = getenv_compat("HOME")
-        if not p.is_absolute() and home:
-            paths.append(Path(home).expanduser() / configured)
-    home = getenv_compat("HOME")
-    if home:
-        paths.append(Path(home).expanduser() / _POLICY_FILENAME)
-    paths.append(Path(__file__).resolve().parent.parent / "policy" / _POLICY_FILENAME)
-    return paths
+    return policy_paths(_security_cfg().get("mcp_allowlist_path"), home_name=_POLICY_FILENAME,
+                        shipped=f"policy/{_POLICY_FILENAME}")
 
 
 def _load_policy() -> Dict[str, Any]:

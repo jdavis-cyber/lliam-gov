@@ -398,11 +398,9 @@ def enforce_model_integrity_at_startup(
     if manifest_path:
         try:
             import yaml
-            from pathlib import Path as _P
-            mp = _P(manifest_path).expanduser()
-            if not mp.is_absolute() and not mp.is_file():
-                mp = _P(__file__).resolve().parent.parent / mp
-            if not mp.is_file():
+            from lliam_cli.policy_paths import policy_paths
+            mp = next((p for p in policy_paths(manifest_path) if p.is_file()), None)
+            if mp is None:
                 blocking.append(f"model manifest '{manifest_path}' is missing — fail-closed (LG-MP-06)")
             else:
                 manifest = yaml.safe_load(mp.read_text(encoding="utf-8")) or {}
@@ -546,7 +544,8 @@ def enforce_provider_allowlist_at_startup(
 
     Validates every configured routing path against
     policy/provider-allowlist.yaml via ``provider_allowlist.validate_provider``.
-    A ``deny`` verdict on any path is a blocking finding under strict posture +
+    A ``deny`` verdict on any path, or an allowlist with no provider on it, is
+    a blocking finding under strict posture +
     ``security.provider_allowlist_enforce``: logs ``critical``, appends a
     ``security.error`` alert to the ledger, and raises
     :class:`ProviderAllowlistError`. Advisory (returns findings, no raise) when
@@ -580,6 +579,14 @@ def enforce_provider_allowlist_at_startup(
         return None
 
     blocking: list[str] = []
+    providers = pa._load_policy().get("providers")
+    if not isinstance(providers, list):
+        blocking.append("the approved provider list (policy/provider-allowlist.yaml) is missing or can't be read")
+    elif not any(isinstance(p, dict) and str(p.get("id") or "").strip() and p.get("cui_eligible") for p in providers):
+        blocking.append(
+            "no model provider is approved for the strict profile, so it can't start. A provider goes on "
+            "policy/provider-allowlist.yaml only after it has been through the AI management system's "
+            "change process. The standard profile doesn't use this list")
     for path, provider, base_url in _iter_configured_provider_routes(eff):
         try:
             decision = pa.validate_provider(provider, base_url, path=path, cui=True)

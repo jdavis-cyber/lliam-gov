@@ -85,8 +85,8 @@ def test_every_provider_egress_host_belongs_to_an_allowlisted_provider():
 
 # Provider-allowlist hosts the owner has not approved for egress. They have no
 # egress or squid entry, so provider calls to them are denied (fail closed).
-# us-gov-east-1: owner decision 2026-10-20 — only us-gov-west-1 is approved.
-_PROVIDER_HOSTS_DENIED_AT_EGRESS = {"bedrock-runtime.us-gov-east-1.amazonaws.com"}
+# None now: no provider is on the allowlist (KGS-1141).
+_PROVIDER_HOSTS_DENIED_AT_EGRESS: set[str] = set()
 
 
 def test_every_allowlisted_remote_provider_host_has_an_egress_entry_or_is_known_denied():
