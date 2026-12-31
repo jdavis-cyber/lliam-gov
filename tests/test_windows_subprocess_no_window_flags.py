@@ -89,7 +89,7 @@ def test_coding_context_git_hides_git_windows(monkeypatch):
 
     def fake_run(cmd, **kwargs):
         captured.append((cmd, kwargs))
-        return _Completed(stdout="clean\n")
+        return _Completed(stdout=b"clean\n")
 
     monkeypatch.setattr(coding_context, "IS_WINDOWS", True)
     monkeypatch.setattr(coding_context, "windows_hide_flags", lambda: _CREATE_NO_WINDOW)

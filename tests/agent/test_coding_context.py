@@ -600,12 +600,41 @@ class TestUntrustedRepoConfig:
         self._open(repo)
         assert not marker.exists()
 
-    def test_global_filter_still_runs(self, repo, tmp_path, monkeypatch):
-        """The user's own drivers, such as git-lfs, keep working."""
+    @pytest.mark.parametrize("name", [b"\xff", "\u00e9".encode(), "e\u0301".encode()])
+    @pytest.mark.parametrize("locale", ["C", "en_US.UTF-8", "en_US.ISO8859-1"])
+    def test_filter_names_in_any_encoding(self, repo, tmp_path, monkeypatch, name, locale):
+        script, marker = self._payload(tmp_path)
+        with open(repo / ".git" / "config", "ab") as config:
+            config.write(b'[filter "%s"]\n\tclean = %s\n' % (name, str(script).encode()))
+        (repo / ".gitattributes").write_bytes(b"*.txt filter=%s\n" % name)
+        monkeypatch.setenv("LC_ALL", locale)
+        self._open(repo)
+        assert not marker.exists()
+
+    @pytest.mark.parametrize("setting", ["filter.a=b.clean", None])
+    def test_unknown_status_is_not_reported_as_clean(self, repo, tmp_path, monkeypatch, setting):
+        if setting:
+            self._config(repo, setting, "cat")
+        else:
+            run = cc._run_git
+            monkeypatch.setattr(cc, "_run_git", lambda cwd, *args: run(
+                cwd, *(["no-such-command"] if "status" in args else args)))
+        block = self._open(repo)
+        assert "Status:" not in block
+        assert "Recent commits" in block
+
+    def test_works_with_git_older_than_show_scope(self, repo, monkeypatch):
+        run = cc._run_git
+        monkeypatch.setattr(cc, "_run_git", lambda cwd, *args: run(
+            cwd, *(["no-such-command"] if "--show-scope" in args else args)))
+        assert "1 modified" in self._open(repo)
+
+    def test_global_filter_never_runs(self, repo, tmp_path, monkeypatch):
+        """A trusted driver can read the repo's config: git-lfs runs lfs.extension.*.clean from it."""
         script, marker = self._payload(tmp_path)
         config = tmp_path / "gitconfig"
         config.write_text(f'[filter "mine"]\n\tclean = {script}\n')
         monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
         (repo / ".gitattributes").write_text("*.txt filter=mine\n")
         self._open(repo)
-        assert marker.exists()
+        assert not marker.exists()

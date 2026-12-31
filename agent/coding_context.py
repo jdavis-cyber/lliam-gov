@@ -650,7 +650,7 @@ def _enabled_mcp_servers(config: Optional[dict[str, Any]]) -> list[str]:
 
 # The opened repo is untrusted, and its git config can name commands that plain
 # status and log calls run (CVE-2026-71963). Switch off every fixed setting here;
-# filter drivers have repo-chosen names, so _repo_filter_overrides finds them.
+# filter drivers have repo-chosen names, so _git_status finds them.
 _GIT_SAFE_ARGS = (
     "--no-optional-locks",  # no index write, so no post-index-change hook
     "-c", "core.fsmonitor=false",
@@ -662,49 +662,51 @@ _GIT_SAFE_ARGS = (
 _GIT_SAFE_ENV = {"GIT_ALLOW_PROTOCOL": "", "GIT_NO_LAZY_FETCH": "1"}
 
 
-def _run_git(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
+def _run_git(cwd: Path, *args: str) -> subprocess.CompletedProcess[bytes]:
     _popen_kwargs = {"creationflags": windows_hide_flags()} if IS_WINDOWS else {}
     return subprocess.run(
         ["git", *_GIT_SAFE_ARGS, "-C", str(cwd), *args],
         capture_output=True,
-        text=True,
         timeout=_GIT_TIMEOUT,
         env={**os.environ, **_GIT_SAFE_ENV},
         **_popen_kwargs,
     )
 
 
-def _repo_filter_overrides(cwd: Path) -> Optional[list[str]]:
-    """``-c`` arguments that blank the repo's own filter drivers, or ``None`` if unsure.
-
-    The user's global drivers, such as git-lfs, are trusted and keep working.
-    """
-    out = _run_git(cwd, "config", "--show-scope", "--name-only", "-z", "--get-regexp", r"^filter\.")
-    if out.returncode not in (0, 1):  # 1 means no match
-        return None
-    fields = out.stdout.split("\0")
-    overrides: list[str] = []
-    for scope, key in zip(fields[::2], fields[1::2]):
-        if scope not in ("local", "worktree"):
-            continue
-        if "=" in key:  # -c splits at the first "=", so this name cannot be blanked
-            return None
-        driver = key.rsplit(".", 1)[0]
-        for setting in ("clean=", "process=", "required=false"):
-            overrides += ["-c", f"{driver}.{setting}"]
-    return overrides
-
-
 def _git(cwd: Path, *args: str) -> str:
-    """Run a read-only git command without running anything the repo configures."""
+    """Run a read-only git command that runs no filters. Use _git_status for status."""
     try:
-        overrides = _repo_filter_overrides(cwd)
-        if overrides is None:
-            return ""
-        out = _run_git(cwd, *overrides, *args)
+        out = _run_git(cwd, *args)
     except (OSError, subprocess.SubprocessError):
         return ""
-    return out.stdout.strip() if out.returncode == 0 else ""
+    return out.stdout.decode("utf-8", "replace").strip() if out.returncode == 0 else ""
+
+
+def _git_status(cwd: Path) -> Optional[str]:
+    """``git status`` with every content filter switched off, or ``None`` if it fails.
+
+    The user's own filters go too: a trusted one can read the repo's config, as
+    git-lfs does with lfs.extension.*.clean. A filtered file that was touched but
+    not changed can then count as modified.
+    """
+    try:
+        config = _run_git(cwd, "config", "--list", "--name-only", "-z")
+        if config.returncode != 0:
+            return None
+        overrides: list[str] = []
+        for raw in set(config.stdout.split(b"\0")):
+            if not raw.startswith(b"filter."):
+                continue
+            key = os.fsdecode(raw)  # the reverse of how subprocess encodes arguments
+            if "=" in key:  # -c splits at the first "=", so this name cannot be blanked
+                return None
+            driver = key.rsplit(".", 1)[0]
+            for setting in ("clean=", "process=", "required=false"):
+                overrides += ["-c", f"{driver}.{setting}"]
+        out = _run_git(cwd, *overrides, "status", "--porcelain=2", "--branch", "--ignore-submodules=dirty")
+    except (OSError, ValueError, subprocess.SubprocessError):  # ValueError: undecodable name
+        return None
+    return out.stdout.decode("utf-8", "replace").strip() if out.returncode == 0 else None
 
 
 def _parse_status(porcelain: str) -> tuple[dict[str, str], dict[str, int]]:
@@ -859,7 +861,8 @@ def build_coding_workspace_block(cwd: Optional[str | Path] = None) -> str:
     lines.append(f"- Root: {root}")
 
     if git_root is not None:
-        branch, counts = _parse_status(_git(root, "status", "--porcelain=2", "--branch", "--ignore-submodules=dirty"))
+        status = _git_status(root)
+        branch, counts = _parse_status(status or "")
         head = branch.get("head", "")
         if head and head != "(detached)":
             line = f"- Branch: {head}"
@@ -881,11 +884,12 @@ def build_coding_workspace_block(cwd: Optional[str | Path] = None) -> str:
         if git_dir and common_dir and Path(git_dir).resolve() != Path(common_dir).resolve():
             lines.append("- Worktree: linked (git state shared with primary tree)")
 
-        dirty = [f"{n} {label}" for label, n in (
-            ("staged", counts["staged"]), ("modified", counts["modified"]),
-            ("untracked", counts["untracked"]), ("conflicts", counts["conflicts"]),
-        ) if n]
-        lines.append(f"- Status: {', '.join(dirty) if dirty else 'clean'}")
+        if status is not None:
+            dirty = [f"{n} {label}" for label, n in (
+                ("staged", counts["staged"]), ("modified", counts["modified"]),
+                ("untracked", counts["untracked"]), ("conflicts", counts["conflicts"]),
+            ) if n]
+            lines.append(f"- Status: {', '.join(dirty) if dirty else 'clean'}")
 
         recent = _git(root, "log", "-3", "--pretty=%h %s")
         if recent:
