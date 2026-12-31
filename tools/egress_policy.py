@@ -229,7 +229,7 @@ def check_egress(
     #    the full is_safe_url check (catches private/loopback ranges without
     #    needing DNS). For ordinary hostnames we do NOT let a DNS-resolution
     #    failure preempt the allowlist decision here — the existing web-tool
-    #    path's is_safe_url + the squid enclave enforce at connection time
+    #    path's is_safe_url + the egress proxy enforce at connection time
     #    (LG-NE-05); this layer's job is the destination allowlist.
     try:
         from tools.url_safety import is_always_blocked_url, is_safe_url

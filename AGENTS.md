@@ -7,8 +7,10 @@ Instructions for AI coding assistants and developers working on the lliam-gov-ag
 ## What Lliam-GOV Is
 
 Lliam-GOV is a personal AI agent that runs the same agent core across a CLI, a
-messaging gateway (Telegram, Discord, Slack, and ~20 other platforms), a TUI,
-and an Electron desktop app. It learns across sessions (memory + skills),
+TUI, an Electron desktop app and scheduled (cron) jobs. The messaging gateway
+that Hermes Agent ships (Telegram, Discord, Slack and others) was removed from
+this fork, so there is no `gateway/` package; some code comments and names still
+mention it. It learns across sessions (memory + skills),
 delegates to subagents, runs scheduled jobs, and drives a real terminal and
 browser. It is extended primarily through **plugins and skills**, not by
 growing the core.
@@ -41,8 +43,8 @@ This is the project's intent layer. Use it two ways:
    legitimate contribution*, not to make the won't-implement call itself.
 
 Read the balance right: Lliam-GOV ships a **lot** — most merges are bug fixes to
-real reported behavior, and the product surface (platforms, channels,
-providers, models, desktop/TUI features) expands aggressively and on purpose.
+real reported behavior, and the product surface (providers, models,
+desktop/TUI features) expands aggressively and on purpose.
 The restraint below is aimed squarely at the **core agent + the model tool
 schema**, the one place where every addition is paid for on every API call.
 "Smallest footprint" governs *how a capability is wired into the core*, NOT
@@ -55,15 +57,14 @@ conservative at the waist.
   actual reported symptom. A good fix reproduces the symptom on current
   `main`, points to the exact line where it manifests, and fixes the whole bug
   class — sibling call paths included — not just the one site the reporter hit.
-- **Expand reach at the edges.** New platform adapters, channels, providers,
-  models, and desktop/TUI/dashboard features are welcome and land routinely,
-  including large ones (a new messaging channel, a session-cap feature, a
-  Windows PTY bridge). Breadth in the product is a goal, not a footprint
-  concern — as long as it integrates with the existing setup/config UX
+- **Expand reach at the edges.** New providers, models, and
+  desktop/TUI/dashboard features are welcome and land routinely, including
+  large ones (a session-cap feature, a Windows PTY bridge). Breadth in the
+  product is a goal, not a footprint concern — as long as it integrates with the existing setup/config UX
   (`lliam-gov tools`, `lliam-gov setup`, auto-install) rather than bolting on a raw
   env var.
 - **Refactor god-files into clean modules.** Extracting a multi-thousand-line
-  cluster out of `cli.py` / `run_agent.py` / `gateway/run.py` into a focused
+  cluster out of `cli.py` / `run_agent.py` into a focused
   mixin or module is wanted work, even when the diff is huge and mechanical
   (large `+N/-N` refactors merge regularly). The "every line traces to the
   request" test applies to *feature* PRs; a declared refactor's request IS the
@@ -129,8 +130,7 @@ conservative at the waist.
   this repo. They place an ongoing maintenance burden on us to keep them working
   against a fast-moving core, for a backend we don't own. Ship them as a
   **standalone plugin repo** users install into `~/.lliam/plugins/` (or via a
-  pip entry point), and promote them in the Nous Research Discord
-  (`#plugins-skills-and-skins`). This is a coupling-and-maintenance decision, not
+  pip entry point). This is a coupling-and-maintenance decision, not
   a quality bar — the plugin can be excellent and still be a close. PRs that add
   such a directory to the tree are closed with a pointer to publish it as its own
   repo.
@@ -189,10 +189,10 @@ Each rung adds more permanent surface than the one above. Choose the highest
 2. **CLI command + skill** — manages config/state/infra expressible as shell
    commands. The agent runs `lliam-gov <subcommand>` guided by a skill. Zero
    model-tool footprint. Default choice for subscriptions, scheduled tasks,
-   service setup. Examples: `lliam-gov webhook`, `lliam-gov cron`, `lliam-gov tools`.
+   service setup. Examples: `lliam-gov cron`, `lliam-gov tools`.
 3. **Service-gated tool (`check_fn`)** — needs structured params/returns AND
    only appears when a prerequisite is configured. Zero footprint otherwise.
-   Examples: Home Assistant tools (gated on token), memory-provider tools.
+   Examples: image generation (gated on a key), memory-provider tools.
 4. **Plugin** — third-party/niche/user-specific capability that doesn't ship in
    core. Lives in `~/.lliam/plugins/` or a pip package, discovered at runtime.
 5. **MCP server (in the catalog)** — if the capability genuinely needs to be a
@@ -231,22 +231,16 @@ entry points you'll actually edit.
 lliam-gov-agent/
 ├── run_agent.py          # AIAgent class — core conversation loop (~12k LOC)
 ├── model_tools.py        # Tool orchestration, discover_builtin_tools(), handle_function_call()
-├── toolsets.py           # Toolset definitions, _HERMES_CORE_TOOLS list
+├── toolsets.py           # Toolset definitions, _LLIAM_CORE_TOOLS list
 ├── cli.py                # LliamCLI class — interactive CLI orchestrator (~11k LOC)
 ├── lliam_state.py       # SessionDB — SQLite session store (FTS5 search)
-├── lliam_constants.py   # get_hermes_home(), display_hermes_home() — profile-aware paths
-├── lliam_logging.py     # setup_logging() — agent.log / errors.log / gateway.log (profile-aware)
+├── lliam_constants.py   # get_lliam_home(), display_lliam_home() — profile-aware paths
+├── lliam_logging.py     # setup_logging() — agent.log / errors.log / gui.log (profile-aware)
 ├── batch_runner.py       # Parallel batch processing
 ├── agent/                # Agent internals (provider adapters, memory, caching, compression, etc.)
 ├── lliam_cli/           # CLI subcommands, setup wizard, plugins loader, skin engine
 ├── tools/                # Tool implementations — auto-discovered via tools/registry.py
 │   └── environments/     # Terminal backends (local, docker, ssh, modal, daytona, singularity)
-├── gateway/              # Messaging gateway — run.py + session.py + platforms/
-│   ├── platforms/        # Adapter per platform (telegram, discord, slack, whatsapp,
-│   │                     #   homeassistant, signal, matrix, mattermost, email, sms,
-│   │                     #   dingtalk, wecom, weixin, feishu, qqbot, bluebubbles,
-│   │                     #   yuanbao, webhook, api_server, ...). See ADDING_A_PLATFORM.md.
-│   └── builtin_hooks/    # Extension point for always-registered gateway hooks (none shipped)
 ├── plugins/              # Plugin system (see "Plugins" section below)
 │   ├── memory/           # Memory-provider plugins (honcho, mem0, supermemory, ...)
 │   ├── context_engine/   # Context-engine plugins
@@ -255,8 +249,7 @@ lliam-gov-agent/
 │   ├── lliam-achievements/  # Gamified achievement tracking
 │   ├── observability/    # Metrics / traces / logs plugin
 │   ├── image_gen/        # Image-generation providers
-│   └── <others>/         # disk-cleanup, google_meet, platforms, spotify,
-│                         #   strike-freedom-cockpit, ...
+│   └── <others>/         # disk-cleanup, google_meet, spotify, ...
 ├── optional-skills/      # Heavier/niche skills shipped but NOT active by default
 ├── skills/               # Built-in skills bundled with the repo
 ├── ui-tui/               # Ink (React) terminal UI — `lliam-gov --tui`
@@ -271,7 +264,7 @@ lliam-gov-agent/
 
 **User config:** `~/.lliam/config.yaml` (settings), `~/.lliam/.env` (API keys only).
 **Logs:** `~/.lliam/logs/` — `agent.log` (INFO+), `errors.log` (WARNING+),
-`gateway.log` when running the gateway. Profile-aware via `get_hermes_home()`.
+`gui.log` for the dashboard and TUI backend. Profile-aware via `get_lliam_home()`.
 Browse with `lliam-gov logs [--follow] [--level ...] [--session ...]`.
 
 ## TypeScript Style
@@ -330,7 +323,7 @@ class AIAgent:
         disabled_toolsets: list = None,
         quiet_mode: bool = False,
         save_trajectories: bool = False,
-        platform: str = None,              # "cli", "telegram", etc.
+        platform: str = None,              # "cli", "cron", etc.
         session_id: str = None,
         skip_context_files: bool = False,
         skip_memory: bool = False,
@@ -385,10 +378,6 @@ Reasoning content is stored in `assistant_msg["reasoning"]`.
 All slash commands are defined in a central `COMMAND_REGISTRY` list of `CommandDef` objects. Every downstream consumer derives from this registry automatically:
 
 - **CLI** — `process_command()` resolves aliases via `resolve_command()`, dispatches on canonical name
-- **Gateway** — `GATEWAY_KNOWN_COMMANDS` frozenset for hook emission, `resolve_command()` for dispatch
-- **Gateway help** — `gateway_help_lines()` generates `/help` output
-- **Telegram** — `telegram_bot_commands()` generates the BotCommand menu
-- **Slack** — `slack_subcommand_map()` generates `/lliam-gov` subcommand routing
 - **Autocomplete** — `COMMANDS` flat dict feeds `SlashCommandCompleter`
 - **CLI help** — `COMMANDS_BY_CATEGORY` dict feeds `show_help()`
 
@@ -404,12 +393,7 @@ CommandDef("mycommand", "Description of what it does", "Session",
 elif canonical == "mycommand":
     self._handle_mycommand(cmd_original)
 ```
-3. If the command is available in the gateway, add a handler in `gateway/run.py`:
-```python
-if canonical == "mycommand":
-    return await self._handle_mycommand(event)
-```
-4. For persistent settings, use `save_config_value()` in `cli.py`
+3. For persistent settings, use `save_config_value()` in `cli.py`
 
 **CommandDef fields:**
 - `name` — canonical name without slash (e.g. `"background"`)
@@ -418,10 +402,9 @@ if canonical == "mycommand":
 - `aliases` — tuple of alternative names (e.g. `("bg",)`)
 - `args_hint` — argument placeholder shown in help (e.g. `"<prompt>"`, `"[name]"`)
 - `cli_only` — only available in the interactive CLI
-- `gateway_only` — only available in messaging platforms
-- `gateway_config_gate` — config dotpath (e.g. `"display.tool_progress_command"`); when set on a `cli_only` command, the command becomes available in the gateway if the config value is truthy. `GATEWAY_KNOWN_COMMANDS` always includes config-gated commands so the gateway can dispatch them; help/menus only show them when the gate is open.
+- `gateway_only`, `gateway_config_gate` — left over from the removed messaging gateway. Don't use them for new commands
 
-**Adding an alias** requires only adding it to the `aliases` tuple on the existing `CommandDef`. No other file changes needed — dispatch, help text, Telegram menu, Slack mapping, and autocomplete all update automatically.
+**Adding an alias** requires only adding it to the `aliases` tuple on the existing `CommandDef`. No other file changes needed — dispatch, help text, and autocomplete all update automatically.
 
 ---
 
@@ -542,15 +525,15 @@ registry.register(
 )
 ```
 
-**2. Add to `toolsets.py`** — either `_HERMES_CORE_TOOLS` (all platforms) or a new toolset. **This step is required:** auto-discovery imports the tool and registers its schema, but the tool is only *exposed to an agent* if its name appears in a toolset. `_HERMES_CORE_TOOLS` is not dead code — it's the default bundle every platform's base toolset inherits from.
+**2. Add to `toolsets.py`** — either `_LLIAM_CORE_TOOLS` (the CLI, TUI, desktop and scheduled jobs) or a new toolset. **This step is required:** auto-discovery imports the tool and registers its schema, but the tool is only *exposed to an agent* if its name appears in a toolset. `_LLIAM_CORE_TOOLS` is not dead code — it's the default bundle that `hermes-cli` and `hermes-cron` inherit from. For editors, add the tool to `hermes-acp` too.
 
 Auto-discovery: any `tools/*.py` file with a top-level `registry.register()` call is imported automatically — no manual import list to maintain. Wiring into a toolset is still a deliberate, manual step.
 
 The registry handles schema collection, dispatch, availability checking, and error wrapping. All handlers MUST return a JSON string.
 
-**Path references in tool schemas**: If the schema description mentions file paths (e.g. default output directories), use `display_hermes_home()` to make them profile-aware. The schema is generated at import time, which is after `_apply_profile_override()` sets `HERMES_HOME`.
+**Path references in tool schemas**: If the schema description mentions file paths (e.g. default output directories), use `display_lliam_home()` to make them profile-aware. The schema is generated at import time, which is after `_apply_profile_override()` sets `HERMES_HOME`.
 
-**State files**: If a tool stores persistent state (caches, logs, checkpoints), use `get_hermes_home()` for the base directory — never `Path.home() / ".lliam"`. This ensures each profile gets its own state.
+**State files**: If a tool stores persistent state (caches, logs, checkpoints), use `get_lliam_home()` for the base directory — never `Path.home() / ".lliam"`. This ensures each profile gets its own state.
 
 **Agent-level tools** (todo, memory): intercepted by `run_agent.py` before `handle_function_call()`. See `tools/todo_tool.py` for the pattern.
 
@@ -593,8 +576,7 @@ Reference: #2810 (bounds pass), #9801 (SHA pinning + audit CI).
 
 `model`, `agent`, `terminal`, `compression`, `display`, `stt`, `tts`,
 `memory`, `security`, `delegation`, `smart_model_routing`, `checkpoints`,
-`auxiliary`, `curator`, `skills`, `gateway`, `logging`, `cron`, `profiles`,
-`plugins`, `honcho`.
+`auxiliary`, `curator`, `skills`, `logging`, `cron`, `honcho`.
 
 `auxiliary` holds per-task overrides for side-LLM work (curator, vision,
 embedding, title generation, session_search, etc.) — each task can pin
@@ -613,33 +595,32 @@ its own provider/model/base_url/max_tokens/reasoning_effort. See
     "prompt": "Display name",
     "url": "https://...",
     "password": True,
-    "category": "tool",  # provider, tool, messaging, setting
+    "category": "tool",  # provider, tool, setting
 },
 ```
 
 Non-secret settings (timeouts, thresholds, feature flags, paths, display
 preferences) belong in `config.yaml`, not `.env`. If internal code needs an
 env var mirror for backward compatibility, bridge it from `config.yaml` to
-the env var in code (see `gateway_timeout`, `terminal.cwd` → `TERMINAL_CWD`).
+the env var in code (see `terminal.cwd` → `TERMINAL_CWD`).
 
-### Config loaders (three paths — know which one you're in):
+### Config loaders (two paths — know which one you're in):
 
 | Loader | Used by | Location |
 |--------|---------|----------|
 | `load_cli_config()` | CLI mode | `cli.py` — merges CLI-specific defaults + user YAML |
 | `load_config()` | `lliam-gov tools`, `lliam-gov setup`, most CLI subcommands | `lliam_cli/config.py` — merges `DEFAULT_CONFIG` + user YAML |
-| Direct YAML load | Gateway runtime | `gateway/run.py` + `gateway/config.py` — reads user YAML raw |
 
-If you add a new key and the CLI sees it but the gateway doesn't (or vice
+If you add a new key and the CLI sees it but the subcommands don't (or vice
 versa), you're on the wrong loader. Check `DEFAULT_CONFIG` coverage.
 
 ### Working directory:
 - **CLI** — uses the process's current directory (`os.getcwd()`).
-- **Messaging** — uses `terminal.cwd` from `config.yaml`. The gateway bridges this
-  to the `TERMINAL_CWD` env var for child tools. **`MESSAGING_CWD` has been
-  removed** — the config loader prints a deprecation warning if it's set in
-  `.env`. Same for `TERMINAL_CWD` in `.env`; the canonical setting is
-  `terminal.cwd` in `config.yaml`.
+- **Cron, agent jobs** — with the local backend, uses the job's own `workdir` if it has one, otherwise
+  the directory the scheduler runs in. `TERMINAL_CWD` in `.env` overrides both, so don't set it there.
+  Cron doesn't read `terminal.cwd`.
+- **Cron, script-only jobs** (`no_agent`) — always run in the script's own folder.
+- **Old setting** — `MESSAGING_CWD` has no effect.
 
 ---
 
@@ -767,7 +748,7 @@ holographic, openviking, retaindb**.
 Each provider implements the `MemoryProvider` ABC (see `agent/memory_provider.py`)
 and is orchestrated by `agent/memory_manager.py`. Lifecycle hooks include
 `sync_turn(turn_messages)`, `prefetch(query)`, `shutdown()`, and optional
-`post_setup(hermes_home, config)` for setup-wizard integration.
+`post_setup(lliam_home, config)` for setup-wizard integration.
 
 **CLI commands via `plugins/memory/<name>/cli.py`:** if a memory plugin
 defines `register_cli(subparser)`, `discover_plugin_cli_commands()` finds
@@ -777,7 +758,7 @@ provider (read from `memory.provider` in config.yaml), so disabled
 providers don't clutter `lliam-gov --help`.
 
 **Rule (Teknium, May 2026):** plugins MUST NOT modify core files
-(`run_agent.py`, `cli.py`, `gateway/run.py`, `lliam_cli/main.py`, etc.).
+(`run_agent.py`, `cli.py`, `lliam_cli/main.py`, etc.).
 If a plugin needs a capability the framework doesn't expose, expand the
 generic plugin surface (new hook, new ctx method) — never hardcode
 plugin-specific logic into core. PR #5295 removed 95 lines of hardcoded
@@ -804,8 +785,7 @@ the existing plugin discovery path and use the ABCs/hooks/ctx surface
 we expose; nothing special is needed in core. The reason is
 maintenance load: every product we absorb into the tree becomes our
 burden to keep working against a fast-moving core, for a backend we
-don't own. Promote standalone plugins in the Nous Research Discord
-(`#plugins-skills-and-skins`). PRs that add such a directory under
+don't own. PRs that add such a directory under
 `plugins/` are closed with a pointer to publish it as its own repo —
 this is a coupling decision, not a quality judgment. (The
 `observability/`, `kanban/`, `disk-cleanup/`, etc. directories already
@@ -842,11 +822,7 @@ Full authoring guide: `website/docs/developer-guide/model-provider-plugin.md`.
 `plugins/context_engine/`, `plugins/image_gen/`, etc. follow the same
 pattern (ABC + orchestrator + per-plugin directory). Context engines
 plug into `agent/context_engine.py`; image-gen providers into
-`agent/image_gen_provider.py`. Reference / docs-companion plugins
-(`example-dashboard`, `strike-freedom-cockpit`, `plugin-llm-example`,
-`plugin-llm-async-example`) live in the
-[`lliam-gov-example-plugins`](https://github.com/NousResearch/lliam-gov-example-plugins)
-companion repo, not in this tree.
+`agent/image_gen_provider.py`. Example plugins don't live in this tree.
 
 ---
 
@@ -964,15 +940,15 @@ contributor skill PRs.
 ## Toolsets
 
 All toolsets are defined in `toolsets.py` as a single `TOOLSETS` dict.
-Each platform's adapter picks a base toolset (e.g. Telegram uses
-`"messaging"`); `_HERMES_CORE_TOOLS` is the default bundle most
-platforms inherit from.
+Each surface picks a base toolset (`hermes-cli` for the CLI, TUI and desktop,
+`hermes-cron` for scheduled jobs, `hermes-acp` for editors);
+`_LLIAM_CORE_TOOLS` is the default bundle the first two inherit from; `hermes-acp` lists its own tools.
 
-Current toolset keys: `browser`, `clarify`, `code_execution`, `cronjob`,
-`debugging`, `delegation`, `discord`, `discord_admin`, `feishu_doc`,
-`feishu_drive`, `file`, `homeassistant`, `image_gen`, `kanban`, `memory`,
-`messaging`, `moa`, `rl`, `safe`, `search`, `session_search`, `skills`,
-`spotify`, `terminal`, `todo`, `tts`, `video`, `vision`, `web`, `yuanbao`.
+Current toolset keys: `browser`, `clarify`, `code_execution`, `coding`,
+`computer_use`, `context_engine`, `cronjob`, `debugging`, `delegation`, `file`,
+`image_gen`, `kanban`, `memory`, `project`, `safe`, `search`, `session_search`,
+`skills`, `spotify`, `terminal`, `todo`, `tts`, `video`, `video_gen`, `vision`,
+`web`, `x_search`.
 
 Enable/disable per platform via `lliam-gov tools` (the curses UI) or the
 `tools.<platform>.enabled` / `tools.<platform>.disabled` lists in
@@ -1066,7 +1042,7 @@ Per-job fields include `skills` (load specific skills), `model` /
 stdout is injected into the prompt; `no_agent=True` turns the script
 into the entire job), `context_from` (chain job A's last output into
 job B's prompt), `workdir` (run in a specific directory with its
-`AGENTS.md`/`CLAUDE.md` loaded), and multi-platform delivery.
+`AGENTS.md`/`CLAUDE.md` loaded).
 
 Hardening invariants:
 - **3-minute hard interrupt** on cron sessions — runaway agent loops
@@ -1078,9 +1054,9 @@ Hardening invariants:
 - Cron sessions pass `skip_memory=True` by default; memory providers
   intentionally do not run during cron.
 
-Cron deliveries are **not** mirrored into the target gateway session —
-they land in their own cron session with a header/footer frame so the
-main conversation's message-role alternation stays intact.
+Cron output is saved locally under the cron output directory. There are no
+chat-platform delivery targets, and output is **not** added to the main
+conversation, so its message-role alternation stays intact.
 
 ---
 
@@ -1104,8 +1080,8 @@ kanban task.
   task also get `kanban_list` and `kanban_unblock` for board routing.
 - **Dispatcher:** long-lived loop that (default every 60s) reclaims
   stale claims, promotes ready tasks, atomically claims, and spawns
-  assigned profiles. Runs **inside the gateway** by default via
-  `kanban.dispatch_in_gateway: true`.
+  assigned profiles. Nothing starts it for you: run
+  `lliam-gov kanban daemon --force`.
 - **Plugin assets:** `plugins/kanban/dashboard/` (web UI) +
   `plugins/kanban/systemd/` (`lliam-gov-kanban-dispatcher.service` for
   standalone dispatcher deployment).
@@ -1141,80 +1117,62 @@ must be **cache-aware**: default to deferred invalidation (change takes
 effect next session), with an opt-in `--now` flag for immediate
 invalidation. See `/skills install --now` for the canonical pattern.
 
-### Background Process Notifications (Gateway)
-
-When `terminal(background=true, notify_on_complete=true)` is used, the gateway runs a watcher that
-detects process completion and triggers a new agent turn. Control verbosity of background process
-messages with `display.background_process_notifications`
-in config.yaml (or `HERMES_BACKGROUND_NOTIFICATIONS` env var):
-
-- `all` — running-output updates + final message (default)
-- `result` — only the final completion message
-- `error` — only the final message when exit code != 0
-- `off` — no watcher messages at all
-
 ---
 
 ## Profiles: Multi-Instance Support
 
 Lliam-GOV supports **profiles** — multiple fully isolated instances, each with its own
-`HERMES_HOME` directory (config, API keys, memory, sessions, skills, gateway, etc.).
+`HERMES_HOME` directory (config, API keys, memory, sessions, skills, etc.).
 
 The core mechanism: `_apply_profile_override()` in `lliam_cli/main.py` sets
-`HERMES_HOME` before any module imports. All `get_hermes_home()` references
+`HERMES_HOME` before any module imports. All `get_lliam_home()` references
 automatically scope to the active profile.
 
 ### Rules for profile-safe code
 
-1. **Use `get_hermes_home()` for all HERMES_HOME paths.** Import from `lliam_constants`.
+1. **Use `get_lliam_home()` for all HERMES_HOME paths.** Import from `lliam_constants`.
    NEVER hardcode `~/.lliam` or `Path.home() / ".lliam"` in code that reads/writes state.
    ```python
    # GOOD
-   from lliam_constants import get_hermes_home
-   config_path = get_hermes_home() / "config.yaml"
+   from lliam_constants import get_lliam_home
+   config_path = get_lliam_home() / "config.yaml"
 
    # BAD — breaks profiles
    config_path = Path.home() / ".lliam" / "config.yaml"
    ```
 
-2. **Use `display_hermes_home()` for user-facing messages.** Import from `lliam_constants`.
+2. **Use `display_lliam_home()` for user-facing messages.** Import from `lliam_constants`.
    This returns `~/.lliam` for default or `~/.lliam/profiles/<name>` for profiles.
    ```python
    # GOOD
-   from lliam_constants import display_hermes_home
-   print(f"Config saved to {display_hermes_home()}/config.yaml")
+   from lliam_constants import display_lliam_home
+   print(f"Config saved to {display_lliam_home()}/config.yaml")
 
    # BAD — shows wrong path for profiles
    print("Config saved to ~/.lliam/config.yaml")
    ```
 
-3. **Module-level constants are fine** — they cache `get_hermes_home()` at import time,
-   which is AFTER `_apply_profile_override()` sets the env var. Just use `get_hermes_home()`,
+3. **Module-level constants are fine** — they cache `get_lliam_home()` at import time,
+   which is AFTER `_apply_profile_override()` sets the env var. Just use `get_lliam_home()`,
    not `Path.home() / ".lliam"`.
 
 4. **Tests that mock `Path.home()` must also set `HERMES_HOME`** — since code now uses
-   `get_hermes_home()` (reads env var), not `Path.home() / ".lliam"`:
+   `get_lliam_home()` (reads env var), not `Path.home() / ".lliam"`:
    ```python
    with patch.object(Path, "home", return_value=tmp_path), \
         patch.dict(os.environ, {"HERMES_HOME": str(tmp_path / ".lliam")}):
        ...
    ```
 
-5. **Gateway platform adapters should use token locks** — if the adapter connects with
-   a unique credential (bot token, API key), call `acquire_scoped_lock()` from
-   `gateway.status` in the `connect()`/`start()` method and `release_scoped_lock()` in
-   `disconnect()`/`stop()`. This prevents two profiles from using the same credential.
-   See `plugins/platforms/irc/adapter.py` for the canonical pattern.
-
-6. **Profile operations are HOME-anchored, not HERMES_HOME-anchored** — `_get_profiles_root()`
-   returns `Path.home() / ".lliam" / "profiles"`, NOT `get_hermes_home() / "profiles"`.
+5. **Profile operations are HOME-anchored, not HERMES_HOME-anchored** — `_get_profiles_root()`
+   returns `Path.home() / ".lliam" / "profiles"`, NOT `get_lliam_home() / "profiles"`.
    This is intentional — it lets `lliam-gov -p coder profile list` see all profiles regardless
    of which one is active.
 
 ## Known Pitfalls
 
 ### DO NOT hardcode `~/.lliam` paths
-Use `get_hermes_home()` from `lliam_constants` for code paths. Use `display_hermes_home()`
+Use `get_lliam_home()` from `lliam_constants` for code paths. Use `display_lliam_home()`
 for user-facing print/log messages. Hardcoding `~/.lliam` breaks profiles — each profile
 has its own `HERMES_HOME` directory. This was the source of 5 bugs fixed in PR #3575.
 
@@ -1234,17 +1192,6 @@ Leaks as literal `?[K` text under `prompt_toolkit`'s `patch_stdout`. Use space-p
 ### DO NOT hardcode cross-tool references in schema descriptions
 Tool schema descriptions must not mention tools from other toolsets by name (e.g., `browser_navigate` saying "prefer web_search"). Those tools may be unavailable (missing API keys, disabled toolset), causing the model to hallucinate calls to non-existent tools. If a cross-reference is needed, add it dynamically in `get_tool_definitions()` in `model_tools.py` — see the `browser_navigate` / `execute_code` post-processing blocks for the pattern.
 
-### The gateway has TWO message guards — both must bypass approval/control commands
-When an agent is running, messages pass through two sequential guards:
-(1) **base adapter** (`gateway/platforms/base.py`) queues messages in
-`_pending_messages` when `session_key in self._active_sessions`, and
-(2) **gateway runner** (`gateway/run.py`) intercepts `/stop`, `/new`,
-`/queue`, `/status`, `/approve`, `/deny` before they reach
-`running_agent.interrupt()`. Any new command that must reach the runner
-while the agent is blocked (e.g. approval prompts) MUST bypass BOTH
-guards and be dispatched inline, not via `_process_message_background()`
-(which races session lifecycle).
-
 ### Squash merges from stale branches silently revert recent fixes
 Before squash-merging a PR, ensure the branch is up to date with `main`
 (`git fetch origin main && git reset --hard origin/main` in the worktree,
@@ -1259,10 +1206,10 @@ unused module into a live code path, E2E test the real resolution chain
 with actual imports (not mocks) against a temp `HERMES_HOME`.
 
 ### Tests must not write to `~/.lliam/`
-The `_isolate_hermes_home` autouse fixture in `tests/conftest.py` redirects `HERMES_HOME` to a temp dir. Never hardcode `~/.lliam/` paths in tests.
+The `_isolate_lliam_home` autouse fixture in `tests/conftest.py` redirects `HERMES_HOME` to a temp dir. Never hardcode `~/.lliam/` paths in tests.
 
 **Profile tests**: When testing profile features, also mock `Path.home()` so that
-`_get_profiles_root()` and `_get_default_hermes_home()` resolve within the temp dir.
+`_get_profiles_root()` and `_get_default_lliam_home()` resolve within the temp dir.
 Use the pattern from `tests/lliam_cli/test_profiles.py`:
 ```python
 @pytest.fixture
@@ -1286,7 +1233,7 @@ that have caused multiple "works locally, fails in CI" incidents (and the revers
 
 ```bash
 scripts/run_tests.sh                                  # full suite, CI-parity
-scripts/run_tests.sh tests/gateway/                   # one directory
+scripts/run_tests.sh tests/governance/                # one directory
 scripts/run_tests.sh tests/agent/test_foo.py::test_x  # one test
 scripts/run_tests.sh -v --tb=long                     # pass-through pytest flags
 scripts/run_tests.sh --no-isolate tests/foo/          # disable subprocess isolation (faster, for debugging)

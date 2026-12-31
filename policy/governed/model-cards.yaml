@@ -11,7 +11,6 @@
 metadata:
   policy_id: "LG-MODEL-CARDS"
   version: "0.1-DRAFT"
-  classification: "CUI//SP-PRIV"
   owner: "Lliam-GOV Program"
   review:
     cadence_days: 90

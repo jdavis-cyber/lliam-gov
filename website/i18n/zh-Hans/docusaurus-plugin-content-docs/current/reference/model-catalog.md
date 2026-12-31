@@ -16,7 +16,7 @@ Lliam-GOV 从托管于文档站点旁的 JSON 清单中获取 **OpenRouter** 和
 https://hermes-agent.nousresearch.com/docs/api/model-catalog.json
 ```
 
-每次合并到 `main` 时，通过现有的 `deploy-site.yml` GitHub Pages 流水线发布。真实来源位于仓库的 `website/static/api/model-catalog.json`。
+该地址由上游文档站点发布，而非由本仓库发布。真实来源位于仓库的 `website/static/api/model-catalog.json`。
 
 ## Schema（模式）
 

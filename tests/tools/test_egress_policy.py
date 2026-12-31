@@ -222,18 +222,6 @@ def test_provider_request_boundary_enforces_deny_all(tmp_path, monkeypatch):
         _enforce_provider_egress(agent)
 
 
-def test_squid_and_compose_enforce_tls_and_private_dns():
-    from pathlib import Path
-
-    root = Path(__file__).resolve().parents[2]
-    compose = (root / "deploy/docker-compose.gov.override.yml").read_text()
-    squid = (root / "deploy/config/squid-allowlist.conf").read_text()
-    assert "./deploy/config/squid-allowlist.conf" in compose
-    assert "http_access deny !CONNECT" in squid
-    assert "acl private_dst dst" in squid
-    assert "dst_as_regex" not in squid
-
-
 def test_new_domain_hitl_mode(tmp_path, monkeypatch):
     policy = tmp_path / "egress-allowlist.yaml"
     policy.write_text(_POLICY, encoding="utf-8")

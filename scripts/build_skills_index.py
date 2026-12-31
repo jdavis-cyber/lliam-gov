@@ -400,8 +400,8 @@ def main():
         # it absent lets website/scripts/extract-skills.py fall back to the
         # legacy snapshot cache (or skip the unified index) instead of reading
         # a degenerate file. Writing-then-exiting-2 was the bug that shipped an
-        # index with every GitHub-API source dropped to zero: deploy-site.yml
-        # swallows the exit code with `|| echo non-fatal`, and the partial file
+        # index with every GitHub-API source dropped to zero: the docs
+        # deploy job swallowed the exit code with `|| echo non-fatal`, and the partial file
         # was already on disk for extract-skills to pick up.
         sys.exit(2)
 

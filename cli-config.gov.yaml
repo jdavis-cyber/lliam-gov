@@ -6,7 +6,6 @@
 # |----------------|-----------------------------------------------------------|
 # | Document       | cli-config.gov.yaml — Hardened Governance Overlay (CUI)    |
 # | Owner          | Lliam-GOV Program                                          |
-# | Classification | CUI//SP-PRIV (template — mark per instance)                |
 # | Version        | 0.1 DRAFT                                                  |
 # | Approval       | Pending                                                    |
 #
@@ -151,13 +150,13 @@ security:
   # Consumed by the NEW tools/egress_policy.py (check_egress), layered OVER the
   # existing url_safety SSRF floor + website_policy. Deny-by-default destination
   # allowlist (policy/egress-allowlist.yaml); the metadata/private-IP floor is
-  # unconditional (is_always_blocked_url). The squid isolation enclave
-  # (deploy/docker-compose.gov.override.yml) is the connection-level mirror.
+  # unconditional (is_always_blocked_url). Connection-level enforcement comes
+  # from an egress proxy that the operator supplies; none ships in this repo.
   egress:
     mode: allowlist                # [additive] allowlist | deny_all (air-gap, LG-NE-06)
     policy_path: policy/egress-allowlist.yaml   # [additive] LG-NE-01 destination policy of record
     new_domain_disposition: deny   # [additive] deny | hitl_approve — new hosts denied by default
-    proxy_required: true           # [additive] LG-NE-04/05 squid enclave is the gov default
+    proxy_required: true           # [additive] LG-NE-04/05 provider calls must route through the operator's egress proxy
     fail_closed: true              # [additive] parse/eval error -> deny
   website_policy:
     mode: allowlist                # [additive] LG-NE-03 allowlist mode on web/browser tools
@@ -206,15 +205,14 @@ security:
     - browser
 
   # [ACTIVE @ P0.5]  INPUT-INTEGRITY & PATH-SAFETY  (treat untrusted = hostile)
-  # Reviewable policy: policy/input-trust-policy.yaml. Consumed by the NEW
-  # tools/input_integrity.py gate + the EXISTING sanitizer/scanner/path modules.
+  # Consumed by the NEW tools/input_integrity.py gate + the EXISTING
+  # sanitizer/scanner/path modules. The keys below are the policy of record.
   # tirith_fail_open is already pinned false above (P0.1) — LG-PI-05.
   schema_validation:               # [additive] LG-PI-03: reject malformed/oversized tool/MCP schemas before binding
     mode: reject                   #   reject | coerce  (CUI floor: reject)
     max_schema_bytes: 65536
   input_trust:                     # [additive] LG-PI-01/02: untrusted-by-default + sanitize/delimit
     enabled: true
-    policy_path: policy/input-trust-policy.yaml
     untrusted_sources: [web, file, tool_result, mcp, rag]
     sanitize: true                 #   message_sanitization always-on (pinned)
     delimit_untrusted: true
@@ -325,9 +323,9 @@ terminal:
   # values and refuses docker_extra_args that would lift these ceilings.
   container_cpu: 2            # --cpus 2
   container_memory: 4096      # MB -> --memory 4096m
-  # No sandbox network. The squid egress enclave fronts the gateway container
-  # only; a sandbox on Docker's default bridge would reach the internet
-  # directly and bypass the egress allowlist. --network=none removes that path.
+  # No sandbox network. A sandbox on Docker's default bridge would reach the
+  # internet directly and bypass the egress allowlist and any egress proxy.
+  # --network=none removes that path.
   docker_network: false       # --network=none
 
 

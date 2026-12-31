@@ -6,7 +6,6 @@
 # |----------------|------------------------------------------------------------|
 # | Document       | skills-allowlist.yaml — Skills/Plugins Supply-Chain Policy  |
 # | Owner          | Lliam-GOV Program                                          |
-# | Classification | CUI//SP-PRIV (template — mark per instance)                |
 # | Version        | 0.1 DRAFT                                                  |
 #
 # WHAT THIS IS — a version-controlled, deny-by-default policy governing the

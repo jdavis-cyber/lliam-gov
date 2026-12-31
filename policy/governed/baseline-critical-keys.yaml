@@ -6,7 +6,6 @@
 # |----------------|--------------------------------------------------------|
 # | Document       | baseline-critical-keys.yaml                            |
 # | Owner          | Lliam-GOV Program                                      |
-# | Classification | CUI//SP-PRIV (template — mark per instance)            |
 # | Version        | 0.1 DRAFT                                              |
 #
 # PURPOSE (LG-CH-03 / LG-CH-09)
@@ -130,7 +129,7 @@ critical_keys:
     severity: critical
     control: LG-CH-05
     activated_in: P0.x
-    note: sandbox runs --network=none; a bridged sandbox bypasses the squid egress enclave.
+    note: sandbox runs --network=none; a bridged sandbox bypasses the egress allowlist and any egress proxy.
 
   - key: skills.disabled
     expect_contains: [godmode, sherlock, web-pentest]

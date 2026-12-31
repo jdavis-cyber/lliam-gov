@@ -12,7 +12,6 @@
 
 schema: lg-gv/1
 owner: Lliam-GOV Program
-classification: CUI//SP-PRIV   # template — mark per instance
 
 authorization_id: LG-ATO-2026-001
 system: >-

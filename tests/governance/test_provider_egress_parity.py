@@ -3,9 +3,8 @@
 The provider allowlist (policy/provider-allowlist.yaml, mirrored by
 security.allowed_providers in cli-config.gov.yaml) is the policy of record for
 which inference endpoints may receive data. The provider-surface entries of
-policy/egress-allowlist.yaml, and the squid dstdomain ACL that mirrors that
-file, must name exactly the remote hosts of those providers — no more (an
-egress entry would otherwise authorize a provider the allowlist rejects, as
+policy/egress-allowlist.yaml must name exactly the remote hosts of those
+providers — no more (an egress entry would otherwise authorize a provider the allowlist rejects, as
 api.anthropic.com did) and no less.
 """
 
@@ -48,16 +47,6 @@ def _remote_provider_hosts() -> dict[str, str]:
     return hosts
 
 
-def _squid_dstdomains() -> set[str]:
-    text = (ROOT / "deploy/config/squid-allowlist.conf").read_text(encoding="utf-8")
-    out = set()
-    for line in text.splitlines():
-        parts = line.split()
-        if parts[:3] == ["acl", "allowed_dstdomains", "dstdomain"]:
-            out.update(p.lower() for p in parts[3:])
-    return out
-
-
 def test_allowed_providers_mirror_provider_allowlist():
     cfg = _load("cli-config.gov.yaml")
     allowed = set(cfg["security"]["allowed_providers"])
@@ -72,6 +61,17 @@ def test_provider_egress_entries_are_exact_hosts():
         assert host.count(".") >= 2, f"{host} is too broad for a provider entry"
 
 
+def test_squid_dstdomain_matches_host():
+    """The proxy form of each approved entry must come from that entry's own
+    host, so a filter built from it can't name a different one."""
+    entries = _load("policy/egress-allowlist.yaml")["approved_destinations"]
+    assert all(isinstance(e, dict) for e in entries), "an entry isn't a mapping"
+    for entry in entries:
+        host = str(entry["host"])
+        expected = host[1:] if host.startswith("*.") else host
+        assert entry.get("squid_dstdomain") == expected, host
+
+
 def test_every_provider_egress_host_belongs_to_an_allowlisted_provider():
     allowed = set(_load("cli-config.gov.yaml")["security"]["allowed_providers"])
     remote = _remote_provider_hosts()
@@ -84,7 +84,7 @@ def test_every_provider_egress_host_belongs_to_an_allowlisted_provider():
 
 
 # Provider-allowlist hosts the owner has not approved for egress. They have no
-# egress or squid entry, so provider calls to them are denied (fail closed).
+# egress entry, so provider calls to them are denied (fail closed).
 # us-gov-east-1: owner decision 2026-10-20 — only us-gov-west-1 is approved.
 _PROVIDER_HOSTS_DENIED_AT_EGRESS = {"bedrock-runtime.us-gov-east-1.amazonaws.com"}
 
@@ -94,15 +94,7 @@ def test_every_allowlisted_remote_provider_host_has_an_egress_entry_or_is_known_
     assert missing == _PROVIDER_HOSTS_DENIED_AT_EGRESS, (
         f"provider-allowlist hosts with no provider egress entry: {sorted(missing)}; "
         "add an egress entry or record the host as deliberately denied")
-    assert not (_PROVIDER_HOSTS_DENIED_AT_EGRESS & _squid_dstdomains())
-
-
-def test_squid_acl_mirrors_egress_allowlist():
-    declared = {str(e.get("squid_dstdomain") or "").strip().lower() for e in _egress_entries()}
-    declared.discard("")
-    assert _squid_dstdomains() == declared
 
 
 def test_anthropic_commercial_api_cannot_authorize_provider_egress():
     assert "api.anthropic.com" not in _provider_egress_hosts()
-    assert "api.anthropic.com" not in _squid_dstdomains()

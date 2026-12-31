@@ -58,8 +58,8 @@ EXCLUDES = [
 #     name the old home/env to migrate FROM it.
 #   - tests/rename + scripts/rename ARE the rename infrastructure; they say
 #     "hermes" to describe what they scan for.
-#   - the upstream hermes-agent skills + the generated website skill-catalog +
-#     the upstream marketing post are D4 upstream-authored / registry-keyed.
+#   - the upstream hermes-agent skills + the generated website skill-catalog
+#     are D4 upstream-authored / registry-keyed.
 # ---------------------------------------------------------------------------
 WHOLE_TREE_KEEPS = [
     "lliam_cli/migrate_home.py",
@@ -81,8 +81,6 @@ WHOLE_TREE_KEEPS = [
     "website/i18n/zh-Hans/docusaurus-plugin-content-docs/current/user-guide/skills/bundled/autonomous-ai-agents/autonomous-ai-agents-hermes-agent.md",
     "website/docs/user-guide/skills/optional/devops/devops-hermes-s6-container-supervision.md",
     "website/i18n/zh-Hans/docusaurus-plugin-content-docs/current/user-guide/skills/optional/devops/devops-hermes-s6-container-supervision.md",
-    # Upstream marketing post authored in Lliam-GOV's own voice (D4).
-    "hermes-already-has-routines.md",
     # OpenClaw->Hermes migration tool + its test. The rebrand-identity map
     # (OpenClaw/ClawdBot/MoltBot -> "Hermes") and its lowercase branch are
     # functionally coupled to the KEPT `.hermes` home: lowercase matches must
@@ -593,8 +591,6 @@ KEEP_PATTERNS += [
      r'Portal NAS #293 / hermes|3\. Fallback',
      "restart-command DETECTION regex / honcho profile fallback default / seeded provider-list "
      "datum / wrapped upstream issue ref — detection or opaque data"),
-    (r"hermes-already-has-routines",
-     "reference to the kept upstream marketing post filename (in a governance keep-register)"),
     (r'"lliam-gov -p" in content or "hermes -p" in content|legacy \(hermes\)|'
      r'legacy_needle = f"hermes -p|pre-rename wrapper body',
      "profile-wrapper back-compat DETECTION — recognizes both new (lliam-gov) and legacy "

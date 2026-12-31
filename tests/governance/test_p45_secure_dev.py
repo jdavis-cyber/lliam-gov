@@ -90,10 +90,65 @@ def test_go_no_go_blocks_on_expired_authorization(tmp_path):
 # LG-SD-04 — CODEOWNERS peer review on governance-sensitive paths
 # ---------------------------------------------------------------------------
 
-def test_codeowners_covers_governance_paths():
+def _codeowners_rules():
     co = _REPO / ".github" / "CODEOWNERS"
     assert co.exists(), "CODEOWNERS missing"
-    text = co.read_text(encoding="utf-8")
-    for path in ("cli-config.gov.yaml", "policy/",
-                 "ci/governance-ci-gates/", "lliam_cli/security_audit_startup.py"):
-        assert path in text, f"CODEOWNERS does not cover {path}"
+    lines = (ln.split("#", 1)[0].split() for ln in co.read_text(encoding="utf-8").splitlines())
+    return [(parts[0], parts[1:]) for parts in lines if parts]
+
+
+def _owners(path):
+    """Owners of *path* under GitHub's rule that the last matching line wins.
+
+    Handles the pattern shapes this file uses: ``*``, ``/folder/``, ``/file``
+    and a bare filename that matches at any depth. Any other shape fails, so a
+    line this check can't read can't release a path unseen.
+    """
+    owners = []
+    for pattern, names in _codeowners_rules():
+        readable = pattern == "*" or (
+            "*" not in pattern
+            and (pattern.startswith("/") or (_REPO / pattern).is_file())
+            and (pattern.endswith("/") or not (_REPO / pattern.lstrip("/")).is_dir()))
+        assert readable, f"CODEOWNERS pattern this check can't read: {pattern}"
+        anchored = pattern.lstrip("/")
+        if (pattern == "*"
+                or (pattern.endswith("/") and path.startswith(anchored))
+                or (pattern.startswith("/") and path == anchored)
+                or ("/" not in pattern and Path(path).name == pattern)):
+            owners = names
+    return owners
+
+
+def test_codeowners_covers_governance_paths():
+    for path in (
+        "cli-config.gov.yaml", "policy/egress-allowlist.yaml", "model_manifest.yaml",
+        "ci/governance-ci-gates/supply_chain_gate.py", ".github/workflows/ci.yml",
+        "lliam_cli/security_audit_startup.py", "tools/approval.py", "tools/egress_policy.py",
+        "agent/killswitch.py", "agent/data_protection.py", "scripts/install.sh",
+    ):
+        assert (_REPO / path).is_file(), f"{path} moved: update this list"
+        assert _owners(path), f"CODEOWNERS does not cover {path}"
+
+
+def test_codeowners_gives_new_paths_an_owner():
+    for path in ("agent/new_safety_module.py", "new_top_level_folder/file.py", "NEW_FILE.md"):
+        assert _owners(path), f"a new path has no owner: {path}"
+
+
+def test_codeowners_releases_only_words_and_pictures():
+    released = {p for p, names in _codeowners_rules() if not names}
+    assert released == {"/assets/", "/docs/"}
+    for folder in released:
+        kinds = {f.suffix for f in (_REPO / folder.strip("/")).rglob("*")
+                 if f.is_file() and not f.name.startswith(".")}
+        assert kinds <= {".md", ".png", ".pdf"}, f"{folder} holds more than words and pictures: {kinds}"
+    assert not _owners("docs/a-page.md")
+    for path in ("website/docs/a-page.md", "website/i18n/a-page.md"):
+        assert _owners(path), f"website pages can contain code, but {path} has no owner"
+
+
+def test_codeowners_patterns_match_real_paths():
+    stale = [p for p, _ in _codeowners_rules()
+             if p != "*" and not (_REPO / p.lstrip("/")).exists()]
+    assert not stale, f"CODEOWNERS lines that match nothing: {stale}"
