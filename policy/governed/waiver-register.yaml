@@ -10,7 +10,7 @@
 # preserves capability by providing a tracked, justified, time-boxed route
 # to high-risk function instead of a permanent denial.
 #
-# Only the CAIO (governance.role_bindings.caio) may sign a waiver.
+# Only the CAIO may sign a waiver.
 # Recertification: annual (LG-GV-10); OMB/public reporting date recorded
 # per waiver.
 #

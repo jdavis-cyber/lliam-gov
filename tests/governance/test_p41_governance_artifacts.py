@@ -1,10 +1,9 @@
-"""P4.1 governance-artifacts gate tests (LG-GV-01/03/06/10, AI-493).
+"""P4.1 governance-artifacts gate tests (LG-GV-01/03/10, AI-493).
 
 Exercises enforce_governance_artifacts_at_startup — the top-management
-mandatory-artifacts check: AI policy identity, go/no-go authorization record,
-CAIO waiver register, and (when configured) local copies of the AI policy and
-regulatory register, fail-closed under strict posture and a complete no-op on
-the low-side posture.
+mandatory-artifacts check: AI policy identity, CAIO waiver register, and (when
+configured) local copies of the AI policy and regulatory register, fail-closed
+under strict posture and a complete no-op on the low-side posture.
 """
 
 from __future__ import annotations
@@ -32,8 +31,7 @@ def _past() -> str:
 # Synthetic-artifact helpers (tmp_path repo layout)
 # ---------------------------------------------------------------------------
 
-def _write_artifacts(root: Path, *, auth_overrides: dict | None = None,
-                     waivers: list | None = None,
+def _write_artifacts(root: Path, *, waivers: list | None = None,
                      never_waivable: list | None = None,
                      baseline_denied: list | None = None) -> None:
     gov = root / "policy" / "governed"
@@ -42,21 +40,6 @@ def _write_artifacts(root: Path, *, auth_overrides: dict | None = None,
     records = root / "records"
     records.mkdir(parents=True, exist_ok=True)
     (records / "ai-policy.md").write_text("# AI Policy (test)\n")
-
-    auth = {
-        "schema": "lg-gv/1",
-        "authorization_id": "LG-ATO-2026-001",
-        "decision": "authorized",
-        "authorizing_official": {"role": "approver",
-                                 "principal": "jdavis@agency.mil"},
-        "risk_acceptance": {"signed_by": "jdavis@agency.mil",
-                            "date": "2026-07-16"},
-        "baseline": {"git_tag": "gov-P3-good", "git_commit": "e92b6f35"},
-        "issued": "2026-07-16",
-        "expires": _future(),
-    }
-    auth.update(auth_overrides or {})
-    (gov / "authorization-record.yaml").write_text(yaml.safe_dump(auth))
 
     reg = {"schema": "lg-gv/1", "obligations": [
         {"id": "REG-TEST-1", "source": "DFARS 252.204-7012(b)",
@@ -81,13 +64,10 @@ def _cfg(**gov_overrides) -> dict:
     governance = {
         "policy_id": "LG-POL-001",
         "policy_version": "1.0",
-        "policy_approved_by": "jdavis@agency.mil",
         "policy_review_date": _future(),
         "policy_path": "records/ai-policy.md",
-        "authorization_id": "LG-ATO-2026-001",
         "registers": {
             "regulatory": "records/regulatory-register.yaml",
-            "authorization": "policy/governed/authorization-record.yaml",
             "waiver": "policy/governed/waiver-register.yaml",
         },
     }
@@ -149,8 +129,7 @@ def test_missing_governance_block_blocks(tmp_path):
 @pytest.mark.parametrize("field,value", [
     ("policy_id", ""),
     ("policy_id", None),
-    ("policy_approved_by", "PENDING"),
-    ("policy_approved_by", "REPLACE_ME"),
+    ("policy_id", "REPLACE_ME"),
     ("policy_version", "${POLICY_VERSION}"),
 ])
 def test_placeholder_policy_identity_blocks(tmp_path, field, value):
@@ -206,36 +185,19 @@ def test_policy_and_regulatory_copies_optional_when_unconfigured(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# LG-GV-06 — authorization record, fail-closed
+# KGS-1135 — no named approver and no company authorization is needed
 # ---------------------------------------------------------------------------
 
-def test_missing_authorization_record_blocks(tmp_path):
+@pytest.mark.parametrize("record", [None, "decision: denied\nexpires: 2020-01-01\n"])
+def test_strict_needs_no_approver_or_authorization(tmp_path, record):
+    """An authorization file that an install still holds is not read either."""
     _write_artifacts(tmp_path)
-    (tmp_path / "policy/governed/authorization-record.yaml").unlink()
-    with pytest.raises(sas.GovernanceArtifactError, match="authorization"):
+    if record:
+        (tmp_path / "policy/governed/authorization-record.yaml").write_text(record)
+    sas.enforce_governance_artifacts_at_startup(config=_cfg(), repo_root=tmp_path)
+    with pytest.raises(sas.GovernanceArtifactError, match="web-pentest"):
         sas.enforce_governance_artifacts_at_startup(
-            config=_cfg(), repo_root=tmp_path)
-
-
-def test_expired_authorization_blocks(tmp_path):
-    _write_artifacts(tmp_path, auth_overrides={"expires": _past()})
-    with pytest.raises(sas.GovernanceArtifactError, match="expire"):
-        sas.enforce_governance_artifacts_at_startup(
-            config=_cfg(), repo_root=tmp_path)
-
-
-def test_authorization_id_mismatch_blocks(tmp_path):
-    _write_artifacts(tmp_path, auth_overrides={"authorization_id": "OTHER-9"})
-    with pytest.raises(sas.GovernanceArtifactError, match="authorization_id"):
-        sas.enforce_governance_artifacts_at_startup(
-            config=_cfg(), repo_root=tmp_path)
-
-
-def test_non_authorized_decision_blocks(tmp_path):
-    _write_artifacts(tmp_path, auth_overrides={"decision": "denied"})
-    with pytest.raises(sas.GovernanceArtifactError, match="decision"):
-        sas.enforce_governance_artifacts_at_startup(
-            config=_cfg(), repo_root=tmp_path)
+            config=_enable(_cfg(), "web-pentest"), repo_root=tmp_path, force=True)
 
 
 # ---------------------------------------------------------------------------

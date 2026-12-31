@@ -1095,19 +1095,16 @@ def enforce_governance_artifacts_at_startup(
     *, config: Optional[dict] = None, repo_root: Optional[Path] = None,
     force: bool = False,
 ) -> None:
-    """Fail-closed mandatory-artifacts gate (LG-GV-01/03/06/10, P4.1).
+    """Fail-closed mandatory-artifacts gate (LG-GV-01/03/10, P4.1).
 
     Under strict posture, before serving work, verify the top-management
     governance layer is real and current:
 
-    * LG-GV-01 — ``governance.policy_id`` / ``policy_version`` /
-      ``policy_approved_by`` present and non-placeholder;
-      ``policy_review_date`` is not past due; the AI policy file exists when
+    * LG-GV-01 — ``governance.policy_id`` / ``policy_version`` present and
+      non-placeholder; ``policy_review_date`` is not past due; the AI policy file exists when
       ``governance.policy_path`` names one.
     * LG-GV-03 — when ``governance.registers.regulatory`` names a register,
       it exists and carries obligations.
-    * LG-GV-06 — the signed authorization record exists, matches
-      ``governance.authorization_id``, is decision=authorized and unexpired.
     * LG-GV-10 — any baseline-denied high-risk skill that has been re-enabled
       carries a valid, signed, unexpired CAIO waiver; never-waivable
       capabilities (godmode/obliteratus) block regardless of waivers.
@@ -1150,7 +1147,7 @@ def enforce_governance_artifacts_at_startup(
         registers = gov.get("registers") or {}
 
         # LG-GV-01 — policy identity of record.
-        for field in ("policy_id", "policy_version", "policy_approved_by"):
+        for field in ("policy_id", "policy_version"):
             if _gov_is_placeholder(gov.get(field)):
                 blocking.append(f"governance.{field} is absent or a "
                                 f"placeholder (LG-GV-01)")
@@ -1185,50 +1182,6 @@ def enforce_governance_artifacts_at_startup(
             except Exception as e:
                 blocking.append(f"regulatory register unreadable ({e}) "
                                 f"(LG-GV-03)")
-
-        # LG-GV-06 — signed go/no-go authorization record.
-        auth_rel = str(registers.get("authorization")
-                       or "policy/governed/authorization-record.yaml")
-        auth_file = root / auth_rel
-        if not auth_file.is_file():
-            blocking.append(f"authorization record '{auth_rel}' is missing "
-                            f"(LG-GV-06)")
-        else:
-            try:
-                record = _yaml.safe_load(
-                    auth_file.read_text(encoding="utf-8")) or {}
-            except Exception as e:
-                record = None
-                blocking.append(f"authorization record unreadable ({e}) "
-                                f"(LG-GV-06)")
-            if isinstance(record, dict):
-                cfg_id = gov.get("authorization_id")
-                if _gov_is_placeholder(cfg_id):
-                    blocking.append("governance.authorization_id is absent "
-                                    "or a placeholder (LG-GV-06)")
-                elif str(record.get("authorization_id")) != str(cfg_id):
-                    blocking.append(
-                        f"authorization_id mismatch: record has "
-                        f"'{record.get('authorization_id')}', config expects "
-                        f"'{cfg_id}' (LG-GV-06)")
-                if str(record.get("decision", "")).lower() != "authorized":
-                    blocking.append(
-                        f"authorization decision is "
-                        f"'{record.get('decision')}' — not 'authorized' "
-                        f"(LG-GV-06)")
-                expires = _gov_as_date(record.get("expires"))
-                if expires is None:
-                    blocking.append("authorization record has no parseable "
-                                    "'expires' date (LG-GV-06)")
-                elif expires < today:
-                    blocking.append(f"authorization expired ({expires}) "
-                                    f"(LG-GV-06)")
-                official = ((record.get("authorizing_official") or {})
-                            .get("principal"))
-                if _gov_is_placeholder(official):
-                    blocking.append("authorization record has no "
-                                    "authorizing-official principal "
-                                    "(LG-GV-06)")
 
         # LG-GV-10 — CAIO waiver register gates high-risk enablement.
         wav_rel = str(registers.get("waiver")
