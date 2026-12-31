@@ -617,11 +617,10 @@ versa), you're on the wrong loader. Check `DEFAULT_CONFIG` coverage.
 ### Working directory:
 - **CLI** — uses the process's current directory (`os.getcwd()`).
 - **Cron, agent jobs** — with the local backend, uses the job's own `workdir` if it has one, otherwise
-  the directory the scheduler runs in. Cron doesn't read `terminal.cwd`.
+  the directory the scheduler runs in. `TERMINAL_CWD` in `.env` overrides both, so don't set it there.
+  Cron doesn't read `terminal.cwd`.
 - **Cron, script-only jobs** (`no_agent`) — always run in the script's own folder.
-- **Old settings** — `MESSAGING_CWD` has been removed, and the config loader prints a deprecation warning
-  if it's set in `.env`. The same warning covers `TERMINAL_CWD` in `.env`. Use `terminal.cwd` in
-  `config.yaml` instead.
+- **Old setting** — `MESSAGING_CWD` has no effect.
 
 ---
 

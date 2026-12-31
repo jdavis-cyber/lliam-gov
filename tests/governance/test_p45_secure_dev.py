@@ -106,9 +106,11 @@ def _owners(path):
     """
     owners = []
     for pattern, names in _codeowners_rules():
-        assert (pattern == "*"
-                or ("*" not in pattern and (pattern.startswith("/") or (_REPO / pattern).is_file()))), (
-            f"CODEOWNERS pattern this check can't read: {pattern}")
+        readable = pattern == "*" or (
+            "*" not in pattern
+            and (pattern.startswith("/") or (_REPO / pattern).is_file())
+            and (pattern.endswith("/") or not (_REPO / pattern.lstrip("/")).is_dir()))
+        assert readable, f"CODEOWNERS pattern this check can't read: {pattern}"
         anchored = pattern.lstrip("/")
         if (pattern == "*"
                 or (pattern.endswith("/") and path.startswith(anchored))
@@ -137,6 +139,10 @@ def test_codeowners_gives_new_paths_an_owner():
 def test_codeowners_releases_only_words_and_pictures():
     released = {p for p, names in _codeowners_rules() if not names}
     assert released == {"/assets/", "/docs/"}
+    for folder in released:
+        kinds = {f.suffix for f in (_REPO / folder.strip("/")).rglob("*")
+                 if f.is_file() and not f.name.startswith(".")}
+        assert kinds <= {".md", ".png", ".pdf"}, f"{folder} holds more than words and pictures: {kinds}"
     assert not _owners("docs/a-page.md")
     for path in ("website/docs/a-page.md", "website/i18n/a-page.md"):
         assert _owners(path), f"website pages can contain code, but {path} has no owner"
