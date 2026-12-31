@@ -9,6 +9,7 @@ before checking names, so case variants of the examples remain allowed.
 from __future__ import annotations
 
 import os
+import sys
 import unicodedata
 from lliam_cli.env_compat import getenv_compat
 from pathlib import Path
@@ -111,9 +112,10 @@ def get_write_block_error(path: str, *, cwd: str) -> Optional[str]:
     """
     expanded = os.path.join(cwd, os.path.expanduser(str(path)))
     resolved = os.path.realpath(expanded)
+    canonical = _macos_canonical(resolved)
     if any(
         is_project_env_basename(os.path.basename(candidate))
-        for candidate in (expanded, resolved)
+        for candidate in (expanded, resolved, canonical)
     ):
         return (
             f"Write denied: {path} is a protected environment file "
@@ -125,7 +127,7 @@ def get_write_block_error(path: str, *, cwd: str) -> Optional[str]:
     denied_paths, prefixes = build_write_denied_paths(home), build_write_denied_prefixes(home)
     bases = _store_bases()
     known = {home, *denied_paths, *prefixes, *bases, *_area_roots(bases, _PROTECTED_AREAS + _SKILL_STORE_AREAS)}
-    targets = {resolved, os.path.abspath(expanded), *_other_spellings(resolved, known)}
+    targets = {resolved, canonical, os.path.abspath(expanded), *_other_spellings(canonical, known)}
     if targets & denied_paths or any(t.startswith(p) for t in targets for p in prefixes):
         return denied
 
@@ -165,13 +167,43 @@ _PROTECTED_AREAS = ("auth.json", "auth/google_oauth.json", ".anthropic_oauth.jso
                     "mcp-tokens", "pairing", "keys", "logs", "killswitch.state")
 
 
+def _macos_canonical(resolved: str) -> str:
+    """The path macOS itself reports for ``resolved``; unchanged on other systems.
+
+    realpath() leaves /System/Volumes/Data/..., /.vol/<device>/<inode>, another
+    letter case and another Unicode form as they are. A part that does not exist
+    yet keeps its spelling.
+    """
+    if sys.platform != "darwin":
+        return resolved
+    import fcntl
+
+    current, rest = resolved, ""
+    while True:
+        try:
+            # O_EVTONLY (0x8000) asks for no read access; O_NONBLOCK never waits on a pipe.
+            fd = os.open(current, 0x8000 | os.O_NONBLOCK)
+        except (OSError, ValueError):
+            parent, name = os.path.split(current)
+            if parent == current:
+                return resolved
+            current, rest = parent, os.path.join(name, rest) if rest else name
+            continue
+        try:
+            path = os.fsdecode(fcntl.fcntl(fd, fcntl.F_GETPATH, bytes(1024)).split(b"\0", 1)[0])
+        except OSError:
+            return resolved
+        finally:
+            os.close(fd)
+        return os.path.join(path, rest) if rest else path
+
+
 def _other_spellings(resolved: str, known: set[str]) -> set[str]:
     """``resolved`` as it reads from each known path that is the same file or a folder above it.
 
-    realpath() leaves some second names for one file alone: a hard link, and on
-    macOS /System/Volumes/Data/..., /.vol/<device>/<inode>, another letter case
-    and another Unicode form. A hard link to a file inside a known folder is not
-    found.
+    Finds a hard link to a known file, and a known path that is itself spelled
+    differently from the one on disk. A hard link to a file inside a known folder
+    is not found.
     """
     by_identity: dict[tuple[int, int], list[str]] = {}
     for path in known:

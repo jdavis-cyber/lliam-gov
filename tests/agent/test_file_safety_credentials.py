@@ -461,3 +461,11 @@ def test_write_denied_through_macos_path_aliases(tmp_path, monkeypatch, exists):
         for name in names:
             assert fs.is_write_denied(f"{home}/{name}"), (home, name)
         assert not fs.is_write_denied(f"{home}/notes.txt")
+    for folder in (".lliam/skills/x", ".lliam/logs/old", ".aws/sso", "project"):
+        (user / folder).mkdir(parents=True)
+        info = (user / folder).stat()
+        by_inode = f"/.vol/{info.st_dev}/{info.st_ino}"
+        assert fs.is_write_denied(f"{by_inode}/new.txt") == (folder != "project"), folder
+        assert fs.is_write_denied(f"{by_inode}/.env")
+    env = _create(user, "project/.env").stat()
+    assert fs.is_write_denied(f"/.vol/{env.st_dev}/{env.st_ino}")
