@@ -337,3 +337,35 @@ def test_profile_mode_blocks_root_credentials(tmp_path, monkeypatch):
     root_tok.parent.mkdir(parents=True, exist_ok=True)
     root_tok.write_text("x")
     assert "MCP token" in (get_read_block_error(str(root_tok)) or "")
+
+
+# ---------------------------------------------------------------------------
+# auth.json writes (CVE-2026-82020)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("name", ["auth.json", "AUTH.JSON", "./auth.json"])
+@pytest.mark.parametrize("exists", [True, False])
+def test_auth_json_write_denied_in_profile_and_root(tmp_path, monkeypatch, name, exists):
+    """File tools must not replace the credential store of either home."""
+    import agent.file_safety as fs
+
+    root = tmp_path / "hermes"
+    profile = root / "profiles" / "coder"
+    profile.mkdir(parents=True)
+    monkeypatch.setattr(fs, "_lliam_home_path", lambda: profile)
+    monkeypatch.setattr(fs, "_lliam_root_path", lambda: root)
+    for home in (profile, root):
+        if exists:
+            _create(home, "auth.json")
+        assert fs.is_write_denied(f"{home}/{name}")
+    assert not fs.is_write_denied(str(tmp_path / "project" / "auth.json"))
+
+
+def test_auth_json_write_denied_through_symlink(tmp_path, fake_home):
+    import agent.file_safety as fs
+
+    _create(fake_home, "auth.json")
+    link = tmp_path / "notes.json"
+    link.symlink_to(fake_home / "auth.json")
+    assert fs.is_write_denied(str(link))

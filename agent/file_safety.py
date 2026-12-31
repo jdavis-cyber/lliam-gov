@@ -144,6 +144,10 @@ def get_write_block_error(path: str, *, cwd: str) -> Optional[str]:
             continue
 
     for base_real in lliam_dirs:
+        # Provider credentials (CVE-2026-82020). Case-folded for the same
+        # reason as the logs entry below.
+        if resolved.casefold() == os.path.realpath(os.path.join(base_real, "auth.json")).casefold():
+            return denied
         try:
             mcp_real = os.path.realpath(os.path.join(base_real, mcp_tokens_dir_name))
             if resolved == mcp_real or resolved.startswith(mcp_real + os.sep):

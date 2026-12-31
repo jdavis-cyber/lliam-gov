@@ -83,7 +83,7 @@ class TestIsWriteDenied:
 
     @pytest.mark.parametrize(
         "path",
-        ["auth.json", "config.yaml", "webhook_subscriptions.json"],
+        ["config.yaml", "webhook_subscriptions.json"],
     )
     def test_lliam_control_files_requested_writable(self, path):
         from lliam_constants import get_lliam_home
@@ -128,7 +128,7 @@ class TestIsWriteDenied:
 
     @pytest.mark.parametrize(
         "name",
-        ["auth.json", "config.yaml", "webhook_subscriptions.json"],
+        ["config.yaml", "webhook_subscriptions.json"],
     )
     def test_control_files_requested_writable_in_profile_mode(self, tmp_path, monkeypatch, name):
         root = tmp_path / "hermes"
