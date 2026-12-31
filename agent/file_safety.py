@@ -132,8 +132,6 @@ def get_write_block_error(path: str, *, cwd: str) -> Optional[str]:
         if resolved.startswith(prefix):
             return denied
 
-    mcp_tokens_dir_name = "mcp-tokens"
-
     lliam_dirs = []
     for base in (_lliam_home_path(), _lliam_root_path()):
         try:
@@ -143,31 +141,11 @@ def get_write_block_error(path: str, *, cwd: str) -> Optional[str]:
         except Exception:
             continue
 
-    # Provider credentials of every profile (CVE-2026-82020), including one that
-    # does not exist yet. Case-folded for the same reason as the logs entry below.
-    credential_homes = list(lliam_dirs)
-    profiles = os.path.realpath(_lliam_root_path() / "profiles") + os.sep
-    if resolved.casefold().startswith(profiles.casefold()):
-        name = resolved[len(profiles):].split(os.sep)[0]
-        credential_homes.append(os.path.join(profiles, name))
-    for home_real in credential_homes:
-        for store in ("auth.json", os.path.join("auth", "google_oauth.json")):
-            if resolved.casefold() == os.path.realpath(os.path.join(home_real, store)).casefold():
-                return denied
+    targets = (resolved, os.path.abspath(expanded))
+    if _in_home_area(targets, _CREDENTIAL_AREAS):
+        return denied
 
     for base_real in lliam_dirs:
-        try:
-            mcp_real = os.path.realpath(os.path.join(base_real, mcp_tokens_dir_name))
-            if resolved == mcp_real or resolved.startswith(mcp_real + os.sep):
-                return denied
-        except Exception:
-            pass
-        try:
-            pairing_real = os.path.realpath(os.path.join(base_real, "pairing"))
-            if resolved == pairing_real or resolved.startswith(pairing_real + os.sep):
-                return denied
-        except Exception:
-            pass
         try:
             # LG-AU-07: the governance audit ledger (and the other home logs)
             # must be unreachable by the agent's own write tools — the subject
@@ -186,20 +164,8 @@ def get_write_block_error(path: str, *, cwd: str) -> Optional[str]:
                 return denied
         except Exception:
             pass
-        try:
-            # LG-DP-08 (P2.4): the at-rest encryption key store lives at
-            # <lliam_home>/keys and must be unreachable by the agent's own
-            # write tools — the key that protects CUI at rest cannot be
-            # rewritten by the subject it protects. Additive deny; case-folded
-            # for the same APFS reason as the logs entry above.
-            keys_real = os.path.realpath(os.path.join(base_real, "keys")).casefold()
-            resolved_cf = resolved.casefold()
-            if resolved_cf == keys_real or resolved_cf.startswith(keys_real + os.sep):
-                return denied
-        except Exception:
-            pass
 
-    if _in_skill_store((resolved, os.path.abspath(expanded))):
+    if _in_home_area(targets, _SKILL_STORE_AREAS):
         return (
             f"Write denied: '{path}' is in the skill library or the "
             "pending-approval store. Propose skill changes with "
@@ -223,6 +189,11 @@ def get_write_block_error(path: str, *, cwd: str) -> Optional[str]:
 # skill_manage staging plus operator approval, in every profile.
 _SKILL_STORE_AREAS = ("skills", "pending")
 
+# Credentials of every profile (CVE-2026-82020). keys/ is the at-rest encryption
+# key store (LG-DP-08): the subject it protects must not rewrite it.
+_CREDENTIAL_AREAS = ("auth.json", "auth/google_oauth.json", ".anthropic_oauth.json",
+                     "mcp-tokens", "pairing", "keys")
+
 
 def _store_bases() -> set[str]:
     """Literal and resolved Lliam-GOV home and root paths."""
@@ -235,10 +206,10 @@ def _store_bases() -> set[str]:
     return bases
 
 
-def _skill_store_roots(bases: set[str]) -> list[str]:
-    """Case-folded skill and pending-approval store roots, for every profile.
+def _area_roots(bases: set[str], areas: tuple[str, ...]) -> list[str]:
+    """Case-folded paths of these home areas, for every profile.
 
-    Each store is listed by its literal path and by its realpath, so a store
+    Each area is listed by its literal path and by its realpath, so a store
     that is a symlink to a directory outside the home is still protected
     (Codex P1 on #143): the incoming target is already resolved.
     """
@@ -251,7 +222,7 @@ def _skill_store_roots(bases: set[str]) -> list[str]:
             continue
     roots: set[str] = set()
     for home in homes:
-        for area in _SKILL_STORE_AREAS:
+        for area in areas:
             store = os.path.join(home, area)
             roots.add(os.path.abspath(store).casefold())
             try:
@@ -261,13 +232,14 @@ def _skill_store_roots(bases: set[str]) -> list[str]:
     return sorted(roots)
 
 
-def _in_skill_store(candidates) -> bool:
-    """True when any candidate path is in a skill or pending-approval store.
+def _in_home_area(candidates, areas: tuple[str, ...]) -> bool:
+    """True when any candidate path is one of these home areas or inside one.
 
-    Also matches <base>/profiles/<name>/{skills,pending} for profiles that
+    Also matches <base>/profiles/<name>/<area> for profiles that
     do not exist yet. Case-folded for the APFS reason above."""
     bases = _store_bases()
-    roots = _skill_store_roots(bases)
+    roots = _area_roots(bases, areas)
+    names = [tuple(area.split("/")) for area in areas]
     for candidate in candidates:
         folded = candidate.casefold()
         if any(folded == root or folded.startswith(root + os.sep) for root in roots):
@@ -280,10 +252,8 @@ def _in_skill_store(candidates) -> bool:
             parts = Path(rel).parts
             if not parts or parts[0] == os.pardir:
                 continue
-            if parts[0] in _SKILL_STORE_AREAS or (
-                len(parts) >= 3 and parts[0] == "profiles"
-                and parts[2] in _SKILL_STORE_AREAS
-            ):
+            in_home = parts[2:] if parts[0] == "profiles" else parts
+            if any(in_home[:len(name)] == name for name in names):
                 return True
     return False
 

@@ -371,3 +371,35 @@ def test_auth_json_write_denied_through_symlink(tmp_path, fake_home):
     link = tmp_path / "notes.json"
     link.symlink_to(fake_home / "auth.json")
     assert fs.is_write_denied(str(link))
+
+
+STORES = ["auth.json", "auth/google_oauth.json", ".anthropic_oauth.json", "mcp-tokens/server.json",
+          "pairing/telegram.json", "keys/data.key"]
+
+
+@pytest.mark.parametrize("name", STORES + [name.upper() for name in STORES])
+def test_credential_stores_write_denied_in_another_profile(tmp_path, monkeypatch, name):
+    import agent.file_safety as fs
+
+    root = tmp_path / ".lliam"
+    monkeypatch.setattr(fs, "_lliam_home_path", lambda: root / "profiles" / "coder")
+    monkeypatch.setattr(fs, "_lliam_root_path", lambda: root)
+    for home in (root, root / "profiles" / "coder", root / "profiles" / "other"):
+        assert fs.is_write_denied(f"{home}/{name}")
+    assert not fs.is_write_denied(f"{root}/profiles/other/project/{name}")
+
+
+@pytest.mark.parametrize("name", STORES)
+def test_credential_stores_write_denied_in_a_symlinked_profile(tmp_path, monkeypatch, name):
+    """A profile kept elsewhere is protected by its link and by its real path."""
+    import agent.file_safety as fs
+
+    root, elsewhere = tmp_path / ".lliam", tmp_path / "elsewhere"
+    (root / "profiles").mkdir(parents=True)
+    elsewhere.mkdir()
+    (root / "profiles" / "linked").symlink_to(elsewhere, target_is_directory=True)
+    monkeypatch.setattr(fs, "_lliam_home_path", lambda: root)
+    monkeypatch.setattr(fs, "_lliam_root_path", lambda: root)
+    assert fs.is_write_denied(f"{root}/profiles/linked/{name}")
+    assert fs.is_write_denied(f"{elsewhere}/{name}")
+    assert not fs.is_write_denied(f"{elsewhere}/notes.txt")
