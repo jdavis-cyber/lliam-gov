@@ -8,6 +8,7 @@ we explicitly reject any member whose type bits are S_IFLNK.
 """
 
 import os
+import shutil
 import stat
 import tempfile
 import zipfile
@@ -129,3 +130,34 @@ def test_update_via_zip_accepts_normal_member(tmp_path, monkeypatch, capsys):
     # confirming the extraction + copy phases ran past the validation gate.
     assert (fake_root / "README.md").exists()
     assert (fake_root / "README.md").read_text() == "ok\n"
+
+
+def test_update_via_zip_syncs_the_selected_profile(tmp_path, monkeypatch):
+    """The sync module may still hold the paths of a previously active home."""
+    from lliam_cli import main as lliam_main
+    from tools import skills_sync
+
+    zip_path = tmp_path / "normal.zip"
+    _build_normal_zip(str(zip_path))
+    root, old, selected = (tmp_path / name for name in ("install_dir", "old", "selected"))
+    root.mkdir()
+    selected.mkdir()
+    monkeypatch.setattr(lliam_main, "PROJECT_ROOT", root)
+    monkeypatch.setattr(skills_sync, "HERMES_HOME", old)
+    monkeypatch.setattr(skills_sync, "SKILLS_DIR", old / "skills")
+    monkeypatch.setattr(skills_sync, "MANIFEST_FILE", old / "skills" / ".bundled_manifest")
+    monkeypatch.setenv("LLIAM_HOME", str(selected))
+    synced = []
+
+    def seed(path, quiet=False):
+        synced.append(path)
+
+    with patch("urllib.request.urlretrieve", side_effect=lambda url, dest: shutil.copy(zip_path, dest)), \
+         patch("subprocess.run") as fake_run, \
+         patch("lliam_cli.profiles.list_profiles", return_value=[]), \
+         patch("lliam_cli.profiles.seed_profile_skills", side_effect=seed):
+        fake_run.return_value = type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+        lliam_main._update_via_zip(type("Args", (), {})())
+
+    assert synced == [selected.resolve()]
+    assert not old.exists()

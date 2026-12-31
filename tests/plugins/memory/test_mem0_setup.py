@@ -186,15 +186,47 @@ class TestPostSetup:
         monkeypatch.setattr("plugins.memory.mem0._setup.get_lliam_home", lambda: tmp_path)
         _inject_fake_lliam_cli(monkeypatch)
         monkeypatch.setattr("plugins.memory.mem0._setup._install_provider_deps", lambda l, e, v: None)
-        # The default qdrant path sits under the real legacy home; its
-        # writability check would create that directory.
-        monkeypatch.setattr("plugins.memory.mem0._setup._check_qdrant_path", lambda path: (True, "stub"))
         config = {"memory": {}}
         post_setup(str(tmp_path), config)
         assert config["memory"]["provider"] == "mem0"
         mem0_json = json.loads((tmp_path / "mem0.json").read_text())
         assert mem0_json["mode"] == "oss"
         assert mem0_json["oss"]["llm"]["provider"] == "openai"
+        assert mem0_json["oss"]["vector_store"]["config"]["path"] == str(tmp_path / "mem0_qdrant")
+
+    @pytest.mark.parametrize("saved, argv, expected", [
+        ({"path": "~/.hermes/mem0_qdrant"}, [], {"path": "~/.hermes/mem0_qdrant"}),
+        ({"url": "http://qdrant.internal:6333"}, [], {"url": "http://qdrant.internal:6333"}),
+        ({"url": "http://q:6333", "api_key": "test-key", "collection_name": "team"}, [],
+         {"url": "http://q:6333", "api_key": "test-key", "collection_name": "team"}),
+        ({"path": "/old"}, ["--oss-vector-path", "/new"], {"path": "/new"}),
+        ({"path": "/old"}, ["--oss-vector-url", "http://new:6333"], {"url": "http://new:6333"}),
+    ])
+    def test_setup_again_keeps_the_saved_store(self, tmp_path, monkeypatch, saved, argv, expected):
+        """Pointing an existing install at an empty store would lose sight of its memories."""
+        monkeypatch.setattr("sys.argv", ["hermes", "--mode", "oss", "--oss-llm-key", "sk-oai", *argv])
+        _inject_fake_lliam_cli(monkeypatch)
+        monkeypatch.setattr("plugins.memory.mem0._setup._install_provider_deps", lambda l, e, v: None)
+        monkeypatch.setattr("plugins.memory.mem0._setup._run_connectivity_checks", lambda c: None)
+        store = {"provider": "qdrant", "config": saved}
+        (tmp_path / "mem0.json").write_text(json.dumps({"mode": "oss", "oss": {"vector_store": store}}))
+        post_setup(str(tmp_path), {"memory": {}})
+        config = json.loads((tmp_path / "mem0.json").read_text())["oss"]["vector_store"]["config"]
+        assert config == expected
+
+    @pytest.mark.parametrize("saved", [
+        None, "not json", "[]", '{"oss": null}',
+        '{"oss": {"vector_store": {"provider": "pgvector", "config": {"path": "/x"}}}}',
+        '{"oss": {"vector_store": {"provider": "qdrant", "config": {"path": ""}}}}',
+    ])
+    def test_a_new_store_goes_in_the_selected_profile(self, tmp_path, monkeypatch, saved):
+        selected = tmp_path / "selected"
+        selected.mkdir()
+        if saved is not None:
+            (selected / "mem0.json").write_text(saved)
+        monkeypatch.setattr("plugins.memory.mem0._setup.get_lliam_home", lambda: tmp_path / "other")
+        config, _ = build_oss_config({}, str(selected))
+        assert config["vector_store"]["config"]["path"] == str(selected / "mem0_qdrant")
 
 
 class TestDryRun:
@@ -224,9 +256,6 @@ class TestDryRun:
         monkeypatch.setattr("plugins.memory.mem0._setup.get_lliam_home", lambda: tmp_path)
         _inject_fake_lliam_cli(monkeypatch)
         monkeypatch.setattr("plugins.memory.mem0._setup._install_provider_deps", lambda l, e, v: None)
-        # The default qdrant path sits under the real legacy home; its
-        # writability check would create that directory.
-        monkeypatch.setattr("plugins.memory.mem0._setup._check_qdrant_path", lambda path: (True, "stub"))
         config = {"memory": {}}
         post_setup(str(tmp_path), config)
         assert not (tmp_path / ".env").exists()

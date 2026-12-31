@@ -1002,56 +1002,45 @@ def seed_profile_skills(profile_dir: Path, quiet: bool = False) -> Optional[dict
         return None
 
 
-def backfill_profile_envs(quiet: bool = False) -> List[str]:
-    """Give every named profile that predates per-profile ``.env`` files one.
+def backfill_profile_env(profile_dir: Path, quiet: bool = False) -> bool:
+    """Give a named profile that predates per-profile ``.env`` files one.
 
     Profiles created before the dashboard/CLI started seeding a ``.env``
-    (PR #44792) have none, so once the Channels/Keys endpoints became
-    profile-scoped those profiles stopped inheriting the root install's
-    credentials and showed everything as unconfigured. To avoid breaking
-    anyone on update, copy the DEFAULT install's ``.env`` into each named
-    profile that lacks one — that preserves the effective credentials those
-    profiles were already running with (they previously read the root
-    ``.env`` via the process environment). Users can then diverge per
-    profile from there.
+    (PR #44792) have none, so they show every credential as unconfigured.
+    Copies the DEFAULT install's ``.env`` into ``profile_dir`` when it is a
+    named profile without one, or the placeholder header when the default
+    install has none. Never overwrites an existing ``.env``, and never touches
+    another profile: a profile may lack a ``.env`` on purpose.
 
-    Falls back to the placeholder header when the default install has no
-    ``.env`` itself. Never overwrites an existing profile ``.env``.
-
-    Returns the list of profile names that received a backfilled ``.env``.
+    Returns whether a ``.env`` was written.
     """
-    backfilled: List[str] = []
-    profiles_root = _get_profiles_root()
-    if not profiles_root.is_dir():
-        return backfilled
+    # Compared by real path: the profile, or the folder it links to, may be named.
+    name = next(
+        (p.name for p in list_profiles()
+         if p.name != "default" and p.path.resolve() == profile_dir.resolve()),
+        None,
+    )
+    env_path = profile_dir / ".env"
+    if name is None or env_path.exists():
+        return False
 
     default_env = _get_default_lliam_home() / ".env"
-
-    for entry in sorted(profiles_root.iterdir()):
-        if not entry.is_dir() or not _PROFILE_ID_RE.match(entry.name):
-            continue
-        if entry.name == "default":
-            continue
-        env_path = entry / ".env"
-        if env_path.exists():
-            continue
-        try:
-            if default_env.is_file():
-                shutil.copy2(default_env, env_path)
-            else:
-                env_path.write_text(
-                    "# Per-profile secrets for this Lliam-GOV profile.\n"
-                    "# API keys and tokens set here override the shell environment.\n"
-                    "# Behavioral settings belong in config.yaml, not here.\n",
-                    encoding="utf-8",
-                )
-            os.chmod(str(env_path), 0o600)
-            backfilled.append(entry.name)
-        except OSError as e:
-            if not quiet:
-                print(f"⚠ Could not seed .env for profile '{entry.name}': {e}")
-
-    return backfilled
+    try:
+        if default_env.is_file():
+            shutil.copy2(default_env, env_path)
+        else:
+            env_path.write_text(
+                "# Per-profile secrets for this Lliam-GOV profile.\n"
+                "# API keys and tokens set here override the shell environment.\n"
+                "# Behavioral settings belong in config.yaml, not here.\n",
+                encoding="utf-8",
+            )
+        os.chmod(str(env_path), 0o600)
+        return True
+    except OSError as e:
+        if not quiet:
+            print(f"⚠ Could not seed .env for profile '{name}': {e}")
+        return False
 
 
 def delete_profile(name: str, yes: bool = False) -> Path:
