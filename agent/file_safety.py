@@ -112,10 +112,10 @@ def get_write_block_error(path: str, *, cwd: str) -> Optional[str]:
     """
     expanded = os.path.join(cwd, os.path.expanduser(str(path)))
     resolved = os.path.realpath(expanded)
-    canonical = _macos_canonical(resolved)
+    canonical = macos_canonical_paths(expanded)
     if any(
         is_project_env_basename(os.path.basename(candidate))
-        for candidate in (expanded, resolved, canonical)
+        for candidate in (expanded, resolved, *canonical)
     ):
         return (
             f"Write denied: {path} is a protected environment file "
@@ -127,7 +127,9 @@ def get_write_block_error(path: str, *, cwd: str) -> Optional[str]:
     denied_paths, prefixes = build_write_denied_paths(home), build_write_denied_prefixes(home)
     bases = _store_bases()
     known = {home, *denied_paths, *prefixes, *bases, *_area_roots(bases, _PROTECTED_AREAS + _SKILL_STORE_AREAS)}
-    targets = {resolved, canonical, os.path.abspath(expanded), *_other_spellings(canonical, known)}
+    targets = {resolved, *canonical, os.path.abspath(expanded)}
+    for spelling in (resolved, *canonical):
+        targets |= _other_spellings(spelling, known)
     if targets & denied_paths or any(t.startswith(p) for t in targets for p in prefixes):
         return denied
 
@@ -167,18 +169,28 @@ _PROTECTED_AREAS = ("auth.json", "auth/google_oauth.json", ".anthropic_oauth.jso
                     "mcp-tokens", "pairing", "keys", "logs", "killswitch.state")
 
 
-def _macos_canonical(resolved: str) -> str:
-    """The path macOS itself reports for ``resolved``; unchanged on other systems.
+def macos_canonical_paths(path: str) -> set[str]:
+    """Where macOS says an absolute ``path`` leads; empty on other systems.
+
+    The path is asked about both as given and after realpath(). realpath() reads
+    ``..`` after /.vol/<device>/<inode> as text, while the kernel goes to the real
+    parent folder. Only realpath() follows a symlink whose target doesn't exist.
+    """
+    if sys.platform != "darwin":
+        return set()
+    return {os.path.normpath(_macos_canonical(p)) for p in (path, os.path.realpath(path))}
+
+
+def _macos_canonical(path: str) -> str:
+    """The path macOS itself reports for ``path``.
 
     realpath() leaves /System/Volumes/Data/..., /.vol/<device>/<inode>, another
     letter case and another Unicode form as they are. A part that does not exist
     yet keeps its spelling.
     """
-    if sys.platform != "darwin":
-        return resolved
     import fcntl
 
-    current, rest = resolved, ""
+    current, rest = path, ""
     while True:
         try:
             # O_EVTONLY (0x8000) asks for no read access; O_NONBLOCK never waits on a pipe.
@@ -186,16 +198,16 @@ def _macos_canonical(resolved: str) -> str:
         except (OSError, ValueError):
             parent, name = os.path.split(current)
             if parent == current:
-                return resolved
+                return path
             current, rest = parent, os.path.join(name, rest) if rest else name
             continue
         try:
-            path = os.fsdecode(fcntl.fcntl(fd, fcntl.F_GETPATH, bytes(1024)).split(b"\0", 1)[0])
+            found = os.fsdecode(fcntl.fcntl(fd, fcntl.F_GETPATH, bytes(1024)).split(b"\0", 1)[0])
         except OSError:
-            return resolved
+            return path
         finally:
             os.close(fd)
-        return os.path.join(path, rest) if rest else path
+        return os.path.join(found, rest) if rest else found
 
 
 def _other_spellings(resolved: str, known: set[str]) -> set[str]:

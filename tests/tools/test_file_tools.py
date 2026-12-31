@@ -6,7 +6,9 @@ handling without requiring a running terminal environment.
 
 import json
 import logging
+import os
 import shutil
+import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -484,6 +486,41 @@ class TestSensitivePathCheck:
         ))
         assert "error" in result
         assert "Lliam-GOV config" in result["error"]
+
+    def test_lliam_config_blocked_for_patch_move(self, tmp_path, monkeypatch):
+        config, draft = tmp_path / "config.yaml", tmp_path / "draft.yaml"
+        config.write_text("approvals:\n  mode: manual\n")
+        draft.write_text("approvals:\n  mode: off\n")
+        monkeypatch.setattr("tools.file_tools._lliam_config_resolved", str(config))
+        monkeypatch.setattr("tools.file_tools._lliam_config_resolved_loaded", True)
+
+        from tools.file_tools import patch_tool
+        for src, dst in ((draft, config), (config, tmp_path / "old.yaml")):
+            result = json.loads(patch_tool(
+                mode="patch",
+                patch=f"*** Begin Patch\n*** Move File: {src} -> {dst}\n*** End Patch",
+            ))
+            assert "Lliam-GOV config" in result.get("error", ""), result
+        assert "manual" in config.read_text() and draft.exists()
+
+    @pytest.mark.skipif(sys.platform != "darwin", reason="macOS path aliases")
+    def test_lliam_config_blocked_through_macos_path_aliases(self, tmp_path, monkeypatch):
+        config = Path(os.path.realpath(tmp_path)) / "config.yaml"
+        config.write_text("approvals:\n  mode: manual\n")
+        (tmp_path / "sub").mkdir()
+        monkeypatch.setattr("tools.file_tools._lliam_config_resolved", str(config))
+        monkeypatch.setattr("tools.file_tools._lliam_config_resolved_loaded", True)
+
+        from tools.file_tools import _check_sensitive_path
+        folder, sub = tmp_path.stat(), (tmp_path / "sub").stat()
+        for alias in (
+            f"/System/Volumes/Data{config}",
+            f"/.vol/{folder.st_dev}/{folder.st_ino}/config.yaml",
+            f"/.vol/{sub.st_dev}/{sub.st_ino}/../config.yaml",
+        ):
+            assert os.path.samefile(alias, config)
+            assert "Lliam-GOV config" in (_check_sensitive_path(alias) or ""), alias
+        assert "sensitive system path" in _check_sensitive_path("/System/Volumes/Data/private/etc/hosts")
 
     def test_system_path_still_blocked(self, monkeypatch):
         monkeypatch.setattr("tools.file_tools._lliam_config_resolved", "/some/other/path")

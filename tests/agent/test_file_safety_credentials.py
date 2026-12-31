@@ -469,3 +469,10 @@ def test_write_denied_through_macos_path_aliases(tmp_path, monkeypatch, exists):
         assert fs.is_write_denied(f"{by_inode}/.env")
     env = _create(user, "project/.env").stat()
     assert fs.is_write_denied(f"/.vol/{env.st_dev}/{env.st_ino}")
+    # The kernel climbs from the real folder; realpath() climbs the text of the path.
+    info = (user / ".lliam/skills/x").stat()
+    climb = f"/.vol/{info.st_dev}/{info.st_ino}/../.."
+    assert os.path.samefile(climb, root)
+    assert fs.is_write_denied(f"{climb}/auth.json")
+    assert fs.is_write_denied(f"{climb}/../.netrc")
+    assert not fs.is_write_denied(f"{climb}/../notes.txt")
