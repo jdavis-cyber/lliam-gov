@@ -110,6 +110,18 @@ def test_the_standard_profile_ignores_the_empty_lists(strict_with_shipped_lists)
     assert ma.check_mcp_server("anything", {"command": "uvx"}).allowed is True
 
 
+@pytest.mark.parametrize("providers", [
+    "[null]", "[x]", "[{}]", "[{id: ' ', cui_eligible: true}]", "[{id: acme}]", "[{id: acme, cui_eligible: false}]",
+])
+def test_an_entry_strict_could_never_use_does_not_count_as_approved(strict_with_shipped_lists, providers):
+    from lliam_cli import security_audit_startup as sas
+
+    Path(strict_with_shipped_lists["security"]["provider_allowlist_path"]).write_text(
+        f"providers: {providers}\n", encoding="utf-8")
+    with pytest.raises(sas.ProviderAllowlistError, match="no model provider is approved for the strict profile"):
+        sas.enforce_provider_allowlist_at_startup(config=strict_with_shipped_lists, force=True)
+
+
 @pytest.mark.parametrize("text", ["providers: [", "provider: []\n"])
 def test_a_broken_provider_list_is_not_reported_as_an_empty_one(strict_with_shipped_lists, text):
     from lliam_cli import security_audit_startup as sas
@@ -137,3 +149,25 @@ def test_the_folder_the_agent_opens_cannot_supply_a_policy(tmp_path, monkeypatch
     found = [Path(p).resolve() for p in getattr(policy, finder)()]
     assert planted.resolve() not in found
     assert ROOT / path in found
+
+
+def test_the_folder_the_agent_opens_cannot_supply_model_approvals(tmp_path, monkeypatch, strict_with_shipped_lists):
+    from agent import attestation as att
+    from lliam_cli import security_audit_startup as sas
+
+    security = strict_with_shipped_lists["security"]
+    security.update(require_model_card=True, model_cards_path="policy/governed/model-cards.yaml",
+                    model_manifest_path="model_manifest.yaml")
+    project = tmp_path / "project"
+    (project / "policy/governed").mkdir(parents=True)
+    (project / "policy/governed/model-cards.yaml").write_text(
+        "models: [{id: acme/planted, provider: acme, cui_eligible: true}]\n", encoding="utf-8")
+    (project / "model_manifest.yaml").write_text(
+        "models: {primary: acme/planted}\nsigner: planted-signer\nsignature: x\n", encoding="utf-8")
+    monkeypatch.chdir(project)
+    assert att.model_cui_eligible("acme/planted") is False
+    with pytest.raises(sas.ModelIntegrityError) as refused:
+        sas.enforce_model_integrity_at_startup(config=strict_with_shipped_lists, force=True)
+    assert "planted-signer" not in str(refused.value)
+    monkeypatch.setattr(att, "model_cui_eligible", lambda *a, **k: True)
+    assert att.runtime_model_attested("acme/planted").signer != "planted-signer"

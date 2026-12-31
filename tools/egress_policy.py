@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 
-from lliam_cli.env_compat import getenv_compat
+from lliam_cli.policy_paths import policy_paths
 
 logger = logging.getLogger("hermes.governance.egress_policy")
 
@@ -113,25 +113,8 @@ def _egress_cfg() -> Dict[str, Any]:
 
 
 def _candidate_policy_paths() -> List[Path]:
-    paths: List[Path] = []
-    configured = str(_egress_cfg().get("policy_path") or "").strip()
-    if configured:
-        # A relative path never means the working directory: that is whatever
-        # project the agent has open, and it must not supply its own policy.
-        p = Path(configured).expanduser()
-        home = getenv_compat("HOME")
-        if p.is_absolute():
-            paths.append(p)
-        elif home:
-            paths.append(Path(home).expanduser() / configured)
-    home = getenv_compat("HOME")
-    if home:
-        paths.append(Path(home).expanduser() / _POLICY_FILENAME)
-    root = Path(__file__).resolve().parent.parent
-    if configured:
-        paths.append(root / Path(configured).expanduser())
-    paths.append(root / "policy" / _POLICY_FILENAME)
-    return paths
+    return policy_paths(_egress_cfg().get("policy_path"), home_name=_POLICY_FILENAME,
+                        shipped=f"policy/{_POLICY_FILENAME}")
 
 
 def _load_policy() -> Dict[str, Any]:

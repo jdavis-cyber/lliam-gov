@@ -206,7 +206,7 @@ budgets:
 tuning:
   deny_is_terminal: true             # deny entries are never tunable downward
   deviation_register: "deviation register (operator records, outside this repository)"
-  preserve: ["≥1 in-boundary provider on allow", "generous HERMES_WRITE_SAFE_ROOT", "shell available (sandboxed)"]
+  preserve: ["generous HERMES_WRITE_SAFE_ROOT", "shell available (sandboxed)"]
   lg: [LG-RM-08, LG-CH-08]
 
 # Built on Hermes Agent (Nous Research, MIT). Governance overlay is additive and
