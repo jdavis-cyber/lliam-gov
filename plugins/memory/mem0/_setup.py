@@ -123,6 +123,20 @@ def parse_flags(argv: list[str] | None = None) -> dict[str, str]:
     return flags
 
 
+def _saved_qdrant_location(lliam_home: str | Path) -> dict[str, str]:
+    """Where this profile already keeps its memories, as ``{"path"|"url": value}``."""
+    try:
+        saved = json.loads((Path(lliam_home) / "mem0.json").read_text(encoding="utf-8"))
+        store = saved["oss"]["vector_store"]
+        if store["provider"] == "qdrant":
+            for key in ("url", "path"):
+                if store["config"].get(key):
+                    return {key: store["config"][key]}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        pass  # no earlier setup to keep
+    return {}
+
+
 def build_oss_config(flags: dict[str, str], lliam_home: str | None = None) -> tuple[dict, dict[str, str]]:
     """Build OSS config dict + env_writes from parsed flags.
 
@@ -152,9 +166,12 @@ def build_oss_config(flags: dict[str, str], lliam_home: str | None = None) -> tu
     if vector_id == "qdrant":
         if flags.get("oss_vector_url"):
             vector_config["url"] = flags["oss_vector_url"]
+        elif flags.get("oss_vector_path"):
+            vector_config["path"] = flags["oss_vector_path"]
         else:
-            vector_config["path"] = flags.get("oss_vector_path") or str(
-                Path(lliam_home or get_lliam_home()) / "mem0_qdrant"
+            home = lliam_home or get_lliam_home()
+            vector_config.update(
+                _saved_qdrant_location(home) or {"path": str(Path(home) / "mem0_qdrant")}
             )
     elif vector_id == "pgvector":
         if flags.get("oss_vector_host"):
