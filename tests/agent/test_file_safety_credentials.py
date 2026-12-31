@@ -344,9 +344,9 @@ def test_profile_mode_blocks_root_credentials(tmp_path, monkeypatch):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("name", ["auth.json", "AUTH.JSON", "./auth.json"])
+@pytest.mark.parametrize("name", ["auth.json", "AUTH.JSON", "./auth.json", "auth/google_oauth.json", "Auth/Google_OAuth.json"])
 @pytest.mark.parametrize("exists", [True, False])
-def test_auth_json_write_denied_in_profile_and_root(tmp_path, monkeypatch, name, exists):
+def test_auth_json_write_denied_in_every_profile_and_root(tmp_path, monkeypatch, name, exists):
     """File tools must not replace the credential store of either home."""
     import agent.file_safety as fs
 
@@ -355,11 +355,13 @@ def test_auth_json_write_denied_in_profile_and_root(tmp_path, monkeypatch, name,
     profile.mkdir(parents=True)
     monkeypatch.setattr(fs, "_lliam_home_path", lambda: profile)
     monkeypatch.setattr(fs, "_lliam_root_path", lambda: root)
-    for home in (profile, root):
+    for home in (profile, root, root / "profiles" / "other", root / "Profiles" / "other"):
         if exists:
             _create(home, "auth.json")
+            _create(home, "auth/google_oauth.json")
         assert fs.is_write_denied(f"{home}/{name}")
     assert not fs.is_write_denied(str(tmp_path / "project" / "auth.json"))
+    assert not fs.is_write_denied(str(profile / "project" / "auth.json"))
 
 
 def test_auth_json_write_denied_through_symlink(tmp_path, fake_home):

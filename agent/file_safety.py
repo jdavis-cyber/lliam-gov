@@ -143,11 +143,19 @@ def get_write_block_error(path: str, *, cwd: str) -> Optional[str]:
         except Exception:
             continue
 
+    # Provider credentials of every profile (CVE-2026-82020), including one that
+    # does not exist yet. Case-folded for the same reason as the logs entry below.
+    credential_homes = list(lliam_dirs)
+    profiles = os.path.realpath(_lliam_root_path() / "profiles") + os.sep
+    if resolved.casefold().startswith(profiles.casefold()):
+        name = resolved[len(profiles):].split(os.sep)[0]
+        credential_homes.append(os.path.join(profiles, name))
+    for home_real in credential_homes:
+        for store in ("auth.json", os.path.join("auth", "google_oauth.json")):
+            if resolved.casefold() == os.path.realpath(os.path.join(home_real, store)).casefold():
+                return denied
+
     for base_real in lliam_dirs:
-        # Provider credentials (CVE-2026-82020). Case-folded for the same
-        # reason as the logs entry below.
-        if resolved.casefold() == os.path.realpath(os.path.join(base_real, "auth.json")).casefold():
-            return denied
         try:
             mcp_real = os.path.realpath(os.path.join(base_real, mcp_tokens_dir_name))
             if resolved == mcp_real or resolved.startswith(mcp_real + os.sep):
