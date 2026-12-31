@@ -132,38 +132,9 @@ def get_write_block_error(path: str, *, cwd: str) -> Optional[str]:
         if resolved.startswith(prefix):
             return denied
 
-    lliam_dirs = []
-    for base in (_lliam_home_path(), _lliam_root_path()):
-        try:
-            real = os.path.realpath(base)
-            if real not in lliam_dirs:
-                lliam_dirs.append(real)
-        except Exception:
-            continue
-
     targets = (resolved, os.path.abspath(expanded))
-    if _in_home_area(targets, _CREDENTIAL_AREAS):
+    if _in_home_area(targets, _PROTECTED_AREAS):
         return denied
-
-    for base_real in lliam_dirs:
-        try:
-            # LG-AU-07: the governance audit ledger (and the other home logs)
-            # must be unreachable by the agent's own write tools — the subject
-            # of the audit cannot rewrite its own record. Additive deny; no
-            # legitimate agent workflow writes into the home logs directory
-            # (system loggers write directly, not through file tools).
-            # Compared case-insensitively: on the default macOS APFS (case-
-            # insensitive, case-preserving) "<home>/Logs/…" opens the same
-            # inode as "<home>/logs/…" but realpath preserves the caller's
-            # casing, so a case-sensitive prefix check is bypassable. Over-
-            # denying a genuinely distinct "Logs" dir on case-sensitive
-            # filesystems is an acceptable trade for this path.
-            logs_real = os.path.realpath(os.path.join(base_real, "logs")).casefold()
-            resolved_cf = resolved.casefold()
-            if resolved_cf == logs_real or resolved_cf.startswith(logs_real + os.sep):
-                return denied
-        except Exception:
-            pass
 
     if _in_home_area(targets, _SKILL_STORE_AREAS):
         return (
@@ -190,9 +161,11 @@ def get_write_block_error(path: str, *, cwd: str) -> Optional[str]:
 _SKILL_STORE_AREAS = ("skills", "pending")
 
 # Credentials of every profile (CVE-2026-82020). keys/ is the at-rest encryption
-# key store (LG-DP-08): the subject it protects must not rewrite it.
-_CREDENTIAL_AREAS = ("auth.json", "auth/google_oauth.json", ".anthropic_oauth.json",
-                     "mcp-tokens", "pairing", "keys")
+# key store (LG-DP-08): the subject it protects must not rewrite it. logs/ holds
+# the governance audit ledger (LG-AU-07): the subject of the audit must not
+# rewrite its own record; system loggers write there directly, not through tools.
+_PROTECTED_AREAS = ("auth.json", "auth/google_oauth.json", ".anthropic_oauth.json",
+                    "mcp-tokens", "pairing", "keys", "logs")
 
 
 def _store_bases() -> set[str]:
@@ -236,15 +209,19 @@ def _in_home_area(candidates, areas: tuple[str, ...]) -> bool:
     """True when any candidate path is one of these home areas or inside one.
 
     Also matches <base>/profiles/<name>/<area> for profiles that
-    do not exist yet. Case-folded for the APFS reason above."""
+    do not exist yet. Case-folded because the default macOS file system opens
+    the same file under any casing, while realpath keeps the caller's."""
     bases = _store_bases()
     roots = _area_roots(bases, areas)
     names = [tuple(area.split("/")) for area in areas]
+    # The profiles folder may itself be a link to somewhere else.
+    parents = [(base, False) for base in bases]
+    parents += [(os.path.realpath(os.path.join(base, "profiles")), True) for base in bases]
     for candidate in candidates:
         folded = candidate.casefold()
         if any(folded == root or folded.startswith(root + os.sep) for root in roots):
             return True
-        for base in bases:
+        for base, holds_profiles in parents:
             try:
                 rel = os.path.relpath(folded, base.casefold())
             except ValueError:  # different drive on Windows
@@ -252,7 +229,10 @@ def _in_home_area(candidates, areas: tuple[str, ...]) -> bool:
             parts = Path(rel).parts
             if not parts or parts[0] == os.pardir:
                 continue
-            in_home = parts[2:] if parts[0] == "profiles" else parts
+            if holds_profiles:
+                in_home = parts[1:]
+            else:
+                in_home = parts[2:] if parts[0] == "profiles" else parts
             if any(in_home[:len(name)] == name for name in names):
                 return True
     return False

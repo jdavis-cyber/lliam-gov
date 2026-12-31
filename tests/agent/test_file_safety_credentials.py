@@ -374,7 +374,7 @@ def test_auth_json_write_denied_through_symlink(tmp_path, fake_home):
 
 
 STORES = ["auth.json", "auth/google_oauth.json", ".anthropic_oauth.json", "mcp-tokens/server.json",
-          "pairing/telegram.json", "keys/data.key"]
+          "pairing/telegram.json", "keys/data.key", "logs/agent-audit.log"]
 
 
 @pytest.mark.parametrize("name", STORES + [name.upper() for name in STORES])
@@ -403,3 +403,19 @@ def test_credential_stores_write_denied_in_a_symlinked_profile(tmp_path, monkeyp
     assert fs.is_write_denied(f"{root}/profiles/linked/{name}")
     assert fs.is_write_denied(f"{elsewhere}/{name}")
     assert not fs.is_write_denied(f"{elsewhere}/notes.txt")
+
+
+@pytest.mark.parametrize("name", STORES + ["skills/x/SKILL.md"])
+def test_stores_write_denied_when_the_profiles_folder_is_a_link(tmp_path, monkeypatch, name):
+    """Holds for a profile that does not exist yet, named by its real path."""
+    import agent.file_safety as fs
+
+    root, elsewhere = tmp_path / ".lliam", tmp_path / "elsewhere"
+    root.mkdir()
+    elsewhere.mkdir()
+    (root / "profiles").symlink_to(elsewhere, target_is_directory=True)
+    monkeypatch.setattr(fs, "_lliam_home_path", lambda: root)
+    monkeypatch.setattr(fs, "_lliam_root_path", lambda: root)
+    assert fs.is_write_denied(f"{elsewhere}/new/{name}")
+    assert fs.is_write_denied(f"{root}/profiles/new/{name}")
+    assert not fs.is_write_denied(f"{elsewhere}/new/project/{name}")
